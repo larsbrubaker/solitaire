@@ -64,6 +64,10 @@ fn field_theme() -> TextFieldTheme {
         selection_bg: Some(Color::from_rgba8(0xff, 0xd7, 0x00, 0x55)),
         selection_bg_unfocused: Some(Color::from_rgba8(0xff, 0xd7, 0x00, 0x33)),
         border_radius: Some(6.0),
+        // The per-state colours and the focused border width stay unset: the
+        // field keeps its normal colours when hovered or focused, and the
+        // 2 px focus ring.
+        ..TextFieldTheme::default()
     }
 }
 

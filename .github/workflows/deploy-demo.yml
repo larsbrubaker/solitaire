@@ -25,7 +25,11 @@ jobs:
       # Sibling agg-gui checkout — see CLAUDE.md "Local development uses
       # agg-gui as a path dep". Required by [patch.crates-io] in Cargo.toml.
       - name: Clone agg-gui sibling
-        run: git clone --depth 1 https://github.com/larsbrubaker/agg-gui.git ../agg-gui
+        run: |
+          git clone --depth 1 https://github.com/larsbrubaker/agg-gui.git ../agg-gui
+          # agg-gui path-depends on its own siblings, agg-rust and tess2-rust.
+          git clone --depth 1 https://github.com/larsbrubaker/agg-rust.git ../agg-rust
+          git clone --depth 1 https://github.com/larsbrubaker/tess2-rust.git ../tess2-rust
 
       - uses: dtolnay/rust-toolchain@stable
         with:

@@ -36,10 +36,12 @@ wasm-pack build solitaire-wasm --target web --out-dir ../demo/public/pkg --no-ty
 
 ## agg-gui is a path dep — extend it as you go
 
-`[patch.crates-io]` in the workspace `Cargo.toml` redirects `agg-gui = "0.2"` to `../agg-gui/agg-gui`. When Solitaire needs a draw-primitive, easing helper, or clip path that doesn't exist yet, **add it to `../agg-gui/agg-gui/src/…` first** and call it from Solitaire. agg-gui is being grown to support games well; Solitaire is one of the first callers driving that growth. CI clones `larsbrubaker/agg-gui` as a sibling so the patch resolves there too. If you cloned Solitaire standalone:
+`[patch.crates-io]` in the workspace `Cargo.toml` redirects `agg-gui`, `agg-gui-wgpu` and `agg-gui-shell` to the sibling checkout `../agg-gui/`; each version requirement must match that checkout's version or its patch is silently unused. When Solitaire needs a draw-primitive, easing helper, or clip path that doesn't exist yet, **add it to `../agg-gui/agg-gui/src/…` first** and call it from Solitaire. agg-gui is being grown to support games well; Solitaire is one of the first callers driving that growth. CI clones `larsbrubaker/agg-gui` as a sibling so the patch resolves there too, with `agg-rust` and `tess2-rust` beside it (agg-gui's own path dependencies). If you cloned Solitaire standalone:
 
 ```bash
 git clone https://github.com/larsbrubaker/agg-gui.git ../agg-gui
+git clone https://github.com/larsbrubaker/agg-rust.git ../agg-rust
+git clone https://github.com/larsbrubaker/tess2-rust.git ../tess2-rust
 ```
 
 ## DB
