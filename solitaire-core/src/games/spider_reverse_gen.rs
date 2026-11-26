@@ -358,8 +358,8 @@ fn phase5_face_down_below_top(state: &mut PileSet) {
         if n == 0 {
             continue;
         }
-        for i in 0..n - 1 {
-            pile.cards[i].face_up = false;
+        for card in pile.cards.iter_mut().take(n - 1) {
+            card.face_up = false;
         }
         pile.cards[n - 1].face_up = true;
     }
@@ -446,11 +446,8 @@ mod tests {
             if n == 0 {
                 continue;
             }
-            for i in 0..n - 1 {
-                assert!(
-                    !pile.cards[i].face_up,
-                    "cascade {cid} card {i} should be face-down",
-                );
+            for (i, card) in pile.cards.iter().enumerate().take(n - 1) {
+                assert!(!card.face_up, "cascade {cid} card {i} should be face-down",);
             }
             assert!(
                 pile.cards[n - 1].face_up,

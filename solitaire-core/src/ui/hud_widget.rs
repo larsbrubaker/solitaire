@@ -248,8 +248,8 @@ impl HudWidget {
         let mut total = 0.0;
         let probe = Size::new(self.bounds.width, layout::hud_button_height());
         let action_count = self.children.len().saturating_sub(1);
-        for i in 0..action_count {
-            let w = self.children[i].layout(probe).width;
+        for child in self.children.iter_mut().take(action_count) {
+            let w = child.layout(probe).width;
             total += w;
         }
         if action_count > 1 {
@@ -319,8 +319,8 @@ impl HudWidget {
                     self.children[i].set_bounds(Rect::new(col_x, y, col_w, btn_h));
                 }
             } else {
-                for i in 0..action_count {
-                    self.children[i].set_bounds(Rect::new(-9999.0, -9999.0, 0.0, 0.0));
+                for child in self.children.iter_mut().take(action_count) {
+                    child.set_bounds(Rect::new(-9999.0, -9999.0, 0.0, 0.0));
                 }
             }
         }
@@ -400,8 +400,8 @@ impl Widget for HudWidget {
             // Union of all action-button bounds (the popup
             // column).
             let action_count = self.children.len().saturating_sub(1);
-            for i in 0..action_count {
-                let b = self.children[i].bounds();
+            for child in self.children.iter().take(action_count) {
+                let b = child.bounds();
                 if b.width > 0.0
                     && b.height > 0.0
                     && local_pos.x >= b.x
