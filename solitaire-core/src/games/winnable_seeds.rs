@@ -8,7 +8,7 @@
 //! - Spider + Klondike use `.bin` files of little-endian `u64`s
 //!   produced by the offline Solvitaire pipeline (see
 //!   `docs/winnable-seeds.md`). The shipped files start empty;
-//!   the picker falls through to the wallclock seed in that case.
+//!   the picker falls through to the random seed it was given in that case.
 
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -55,8 +55,8 @@ fn decode_seeds(bytes: &[u8]) -> Vec<u64> {
         .collect()
 }
 
-/// Pick a Spider seed at wallclock-random from the bundled list.
-/// Falls back to the wallclock seed when the list is empty so the
+/// Pick a Spider seed at random from the bundled list.
+/// Falls back to the seed it was given when the list is empty so the
 /// feature can ship with an unpopulated file (the offline pipeline
 /// can grow it without blocking the rest of the integration).
 pub fn pick_spider_winnable(fallback_seed: u64) -> u64 {

@@ -467,3 +467,56 @@ fn spider_suit_swap_while_four_suit_only_persists() {
     assert_eq!(model.spider_one_suit, Suit::Hearts);
     assert_eq!(UserSettings::load().spider_one_suit, Suit::Hearts);
 }
+
+/// New Deal deals a new hand: the seed behind each deal is fresh, so a
+/// long run of New Deals never repeats one. (The seed used to be the time
+/// since an `Instant` taken one line earlier: 2000 deals shared 13 seeds.)
+#[test]
+fn consecutive_new_deals_get_distinct_seeds() {
+    const DEALS: usize = 2000;
+    let _guard = install_test_storage();
+    let mut model = AppModel::new();
+    model.klondike_winnable_only = false;
+    let mut seeds = std::collections::HashSet::new();
+    for _ in 0..DEALS {
+        model.start_game(GameKind::Klondike);
+        seeds.insert(model.session.as_ref().unwrap().seed());
+    }
+    assert_eq!(seeds.len(), DEALS, "every New Deal is a different hand");
+}
+
+/// "Winnable deals only" picks from the bundled list with the same fresh
+/// seed, so New Deal walks the whole list instead of a few of its entries.
+#[test]
+fn winnable_only_new_deals_spread_over_the_bundled_list() {
+    const DEALS: usize = 400;
+    let _guard = install_test_storage();
+    let mut model = AppModel::new();
+    model.klondike_winnable_only = true;
+    let list = crate::games::winnable_seeds::klondike_seeds();
+    assert!(
+        list.len() >= 100,
+        "the bundled list is worth spreading over"
+    );
+    let mut picked = std::collections::HashSet::new();
+    for _ in 0..DEALS {
+        model.start_game(GameKind::Klondike);
+        let seed = model.session.as_ref().unwrap().seed();
+        assert!(list.contains(&seed), "a winnable deal comes from the list");
+        picked.insert(seed);
+    }
+    // 400 uniform picks from 100 or more entries leave well over 60 distinct.
+    assert!(
+        picked.len() >= 60,
+        "{} distinct winnable deals in {DEALS} New Deals",
+        picked.len()
+    );
+}
+
+/// The clock fallback behind `fresh_seed` never repeats within a run
+/// either, even when asked faster than the clock ticks.
+#[test]
+fn clock_fallback_seeds_are_distinct() {
+    let seeds: std::collections::HashSet<u64> = (0..2000).map(|_| clock_seed()).collect();
+    assert_eq!(seeds.len(), 2000);
+}

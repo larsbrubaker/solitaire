@@ -56,7 +56,7 @@ pub struct UserSettings {
     pub spider_suit_count: u8,
     pub spider_one_suit: Suit,
     /// When true, Spider new-deal picks a seed from the bundled list
-    /// of solver-verified winnable deals instead of a wallclock seed.
+    /// of solver-verified winnable deals instead of a random seed.
     /// Default `true` — winnable-only is the welcoming choice; players
     /// who want hard mode can flip it off in Options.
     #[serde(default = "default_true")]

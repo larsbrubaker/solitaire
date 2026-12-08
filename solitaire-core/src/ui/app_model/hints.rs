@@ -2,7 +2,7 @@
 //!
 //! Extracted from `app_model.rs` to keep that file under the 800-line
 //! limit. These are all `&mut self` methods on `AppModel`; they reach
-//! back into the parent module for the `wallclock_seed` free function
+//! back into the parent module for the `fresh_seed` free function
 //! and the shared game/hint types via `super`.
 
 use super::*;
@@ -115,7 +115,7 @@ impl AppModel {
         let Some(session) = self.session.as_mut() else {
             return false;
         };
-        let mut rng = StdRng::seed_from_u64(wallclock_seed());
+        let mut rng = StdRng::seed_from_u64(fresh_seed());
         let swaps = crate::games::moms::compute_shuffle_swaps(session.piles(), &mut rng);
         if swaps.is_empty() {
             return false;

@@ -82,13 +82,13 @@ pub struct AppModel {
     /// Suit used by 1-suit Spider. Ignored for other suit counts.
     pub spider_one_suit: Suit,
     /// When true, Spider new-deal picks a seed from the bundled
-    /// solver-verified winnable list instead of a wallclock seed.
+    /// solver-verified winnable list instead of a random seed.
     pub spider_winnable_only: bool,
     /// When true, FreeCell new-deal pulls from the Microsoft
     /// 32,000-deal pool (skipping the known-unwinnable #11982).
     pub freecell_winnable_only: bool,
     /// When true, Klondike new-deal picks a seed from the bundled
-    /// solver-verified winnable list instead of a wallclock seed.
+    /// solver-verified winnable list instead of a random seed.
     pub klondike_winnable_only: bool,
     /// Open Help dialog, if any. The `HelpDialog` widget reads this and
     /// paints the corresponding markdown content as a modal overlay.
@@ -262,9 +262,9 @@ impl AppModel {
     pub fn start_game(&mut self, kind: GameKind) {
         // Route through the winnable-only picker when the player has
         // the toggle on for this variant. The picker re-uses the
-        // wallclock seed as its own RNG state so each "New Deal"
+        // fresh seed as its own RNG state so each "New Deal"
         // still produces a different pick from the list.
-        let seed = wallclock_seed();
+        let seed = fresh_seed();
         let resolved = match kind {
             GameKind::Spider if self.spider_winnable_only => {
                 crate::games::winnable_seeds::pick_spider_winnable(seed)
@@ -640,10 +640,46 @@ fn parse_deal_input(s: &str) -> Option<u64> {
     }
 }
 
-fn wallclock_seed() -> u64 {
-    let now = Instant::now();
-    let nanos = now.elapsed().as_nanos() as u64;
-    nanos.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xCAFEBABE
+/// A seed no earlier deal had: 64 bits from the operating system's random
+/// source. That is the OS generator natively and `crypto.getRandomValues`
+/// in the browser (this crate turns on `getrandom`'s `js` feature for
+/// wasm32), so core needs nothing from the platform shell. New Deal, the
+/// pick from a winnable list and Mom's Shuffle all start here; a deal
+/// number the player types never does.
+fn fresh_seed() -> u64 {
+    use rand::RngCore;
+    let mut bytes = [0u8; 8];
+    match rand::rngs::OsRng.try_fill_bytes(&mut bytes) {
+        Ok(()) => u64::from_le_bytes(bytes),
+        Err(_) => clock_seed(),
+    }
+}
+
+/// What [`fresh_seed`] falls back on where the OS has no random source to
+/// give: the wall clock (nanoseconds since the Unix epoch; `Date.now()` in
+/// the browser) mixed with a count of the calls so far, so two seeds asked
+/// for within one tick of the clock still differ.
+fn clock_seed() -> u64 {
+    thread_local! {
+        static CALLS: Cell<u64> = const { Cell::new(0) };
+    }
+    let call = CALLS.with(|calls| {
+        let n = calls.get().wrapping_add(1);
+        calls.set(n);
+        n
+    });
+    let nanos = web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
+        .map_or(0, |since_epoch| since_epoch.as_nanos() as u64);
+    mix64(nanos ^ mix64(call))
+}
+
+/// SplitMix64's finalizer: spreads nearby inputs over all 64 bits.
+fn mix64(x: u64) -> u64 {
+    let mut z = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
 }
 
 /// Convert the persisted flat-record form to the `Rect` the agg-gui
