@@ -431,15 +431,20 @@ impl AppModel {
         self.spider_hint = None;
     }
 
-    /// The player's move has just won the hand on the table: show the won
-    /// screen and announce the win to the host, once per dealt hand.
+    /// The hand on the table has just been won: show the won screen and
+    /// announce the win to the host, once per dealt hand.
     ///
-    /// Every move the player makes that can end a game comes through here
-    /// (`GameWidget`'s drag, click-to-move, double click, Mom's gap swap
-    /// and a deal from the stock). Undo keeps the hand, so winning it again
-    /// after an undo announces nothing more; a new deal, a restart or a
-    /// jump to a deal number deals a fresh hand (`start_game_with_seed`),
-    /// whose win is announced again.
+    /// Every move that can finish a hand comes through here. In
+    /// `GameWidget`: a drag (`finish_drag`), a click that moves a card
+    /// (`try_single_click_move`), a double click to a foundation
+    /// (`try_double_click_to_foundation`) and Mom's click on a gap
+    /// (`try_moms_click`). In this model: Mom's Shuffle
+    /// (`try_moms_shuffle`). A click on the stock never finishes a hand, so
+    /// it does not call this.
+    ///
+    /// Undo keeps the hand, so winning it again after an undo announces
+    /// nothing more; a new deal, a restart or a jump to a deal number deals
+    /// a fresh hand (`start_game_with_seed`), whose win is announced again.
     pub fn mark_won(&mut self) {
         self.screen = Screen::Won;
         if self.win_reported {

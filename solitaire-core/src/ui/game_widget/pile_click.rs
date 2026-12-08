@@ -175,11 +175,6 @@ impl GameWidget {
                 true,
             );
         }
-        // A deal from the stock can finish a game: in Spider the dealt
-        // card may complete the last run, which collapses at once.
-        if session.is_won() {
-            model.mark_won();
-        }
         model.spider_hint = None;
         agg_gui::animation::request_draw();
         true

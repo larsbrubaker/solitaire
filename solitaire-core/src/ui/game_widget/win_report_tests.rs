@@ -153,8 +153,26 @@ fn drag(widget: &mut GameWidget, model: &SharedModel, (from, to): (PileId, PileI
     widget.finish_drag(tx, ty);
 }
 
+/// Make one play of `deal_almost_won`'s the way the mouse makes it in
+/// `kind`. Mom's is played by clicking the gap, which brings its card over
+/// (`GameWidget::on_event` sends every Mom's press to `try_moms_click`);
+/// the other games drag the card to its pile.
+fn play(
+    widget: &mut GameWidget,
+    model: &SharedModel,
+    kind: GameKind,
+    (from, to): (PileId, PileId),
+) {
+    if kind == GameKind::MomsSolitaire {
+        let (x, y) = top_card_centre(model, to);
+        assert!(widget.try_moms_click(x, y), "the gap takes its card");
+    } else {
+        drag(widget, model, (from, to));
+    }
+}
+
 #[test]
-fn each_game_reports_its_own_key_when_won_by_a_drag() {
+fn each_game_reports_its_own_key_when_its_last_card_is_played() {
     for (kind, key) in [
         (GameKind::Klondike, "klondike"),
         (GameKind::FreeCell, "freecell"),
@@ -165,8 +183,8 @@ fn each_game_reports_its_own_key_when_won_by_a_drag() {
         let (mut widget, model) = widget();
         let plays = deal_almost_won(&model, kind, 7, 1);
         assert!(wins.heard().is_empty(), "{key}: a deal is not a win");
-        drag(&mut widget, &model, plays[0]);
-        assert_eq!(model.borrow().screen, Screen::Won, "{key}: the drag wins");
+        play(&mut widget, &model, kind, plays[0]);
+        assert_eq!(model.borrow().screen, Screen::Won, "{key}: the play wins");
         assert_eq!(wins.heard(), [key], "{key}: reported once, as itself");
     }
 }
@@ -233,6 +251,29 @@ fn a_double_click_that_plays_the_last_card_reports_the_win() {
     assert!(widget.try_double_click_to_foundation(x, y));
     assert_eq!(model.borrow().screen, Screen::Won);
     assert_eq!(wins.heard(), ["freecell"]);
+}
+
+/// Mom's Shuffle deals the misplaced cards again among their own cells.
+/// With only a Two and the gap beside it out of place, a shuffle either
+/// leaves them or swaps them, and the swap finishes the hand: no gap can
+/// take a card after that, so the shuffle itself has to notice the win.
+#[test]
+fn a_moms_shuffle_that_finishes_the_hand_reports_the_win() {
+    let wins = Wins::listen();
+    let (_widget, model) = widget();
+    deal_almost_won(&model, GameKind::MomsSolitaire, 7, 1);
+    let won = |model: &SharedModel| model.borrow().session.as_ref().unwrap().is_won();
+    for _ in 0..200 {
+        if won(&model) {
+            break;
+        }
+        assert_eq!(model.borrow().screen, Screen::Game);
+        assert!(wins.heard().is_empty(), "nothing is won yet");
+        model.borrow_mut().try_moms_shuffle();
+    }
+    assert!(won(&model), "200 shuffles of two cards put them right");
+    assert_eq!(model.borrow().screen, Screen::Won);
+    assert_eq!(wins.heard(), ["moms"]);
 }
 
 #[test]

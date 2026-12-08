@@ -12,7 +12,6 @@ Cargo.lock.bak
 node_modules/
 demo/dist
 demo/public/pkg
-demo/public/runtime-config.json
 
 # OS
 .DS_Store

@@ -29,8 +29,6 @@ web-sys = { version = "0.3", features = [
     "Document",
     "CustomEvent",
     "CustomEventInit",
-    "Event",
-    "EventTarget",
     "HtmlCanvasElement",
     "Storage",
     "Location",
