@@ -9,7 +9,6 @@ use crate::cards::Card;
 use crate::piles::{HitResult, Pile, PileId, PileKind, FAN_DOWN_FACE_UP};
 use crate::render::paint_card_at;
 use crate::session::Move;
-use crate::ui::app_model::Screen;
 use crate::ui::dyn_session::DynGameSession;
 
 use super::animations;
@@ -174,6 +173,10 @@ impl GameWidget {
                     now,
                     true,
                 );
+                // The last card can go up by a double click too.
+                if session.is_won() {
+                    model.mark_won();
+                }
                 model.spider_hint = None;
                 agg_gui::animation::request_draw();
                 return true;
@@ -239,7 +242,7 @@ impl GameWidget {
                 };
                 model.moms_waiting_king_at = None;
                 if won {
-                    model.screen = Screen::Won;
+                    model.mark_won();
                 }
                 agg_gui::animation::request_draw();
                 true
@@ -354,7 +357,7 @@ impl GameWidget {
         }
         // Win check.
         if session.is_won() {
-            model.screen = Screen::Won;
+            model.mark_won();
         }
         if applied {
             model.spider_hint = None;
@@ -376,7 +379,7 @@ impl GameWidget {
         let now = web_time::Instant::now();
         animations::queue_recorded_move_animations(&mut self.animations, &records, now, true);
         if session.is_won() {
-            model.screen = Screen::Won;
+            model.mark_won();
         }
         model.spider_hint = None;
         agg_gui::animation::request_draw();

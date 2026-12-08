@@ -117,6 +117,10 @@ impl PlayDealDialog {
             .with_char_filter(|c| {
                 c.is_ascii_digit() || c == 'x' || c == 'X' || c.is_ascii_hexdigit()
             })
+            // A deal number is not prose: no word suggestions and no
+            // autocorrect from the on-screen keyboard (agg-gui 0.8 turns
+            // both on for a text field unless it says otherwise).
+            .with_autocorrect(false)
             .on_enter(move |_| {
                 let input = enter_cell.borrow().clone();
                 if enter_model
@@ -421,6 +425,16 @@ mod tests {
             dialog.on_unconsumed_key(&Key::Char(c), Modifiers::default());
         }
         assert_eq!(*dialog.text_cell.borrow(), "123");
+    }
+
+    /// The deal-number field asks the on-screen keyboard for no word
+    /// suggestions and no autocorrect: "0xface" must not become a word.
+    #[test]
+    fn deal_number_field_turns_autocorrect_off() {
+        let dialog = PlayDealDialog::new(shared_model(), test_font(), test_fa_font());
+        let hints = dialog.children[IDX_FIELD].text_input_hints();
+        assert!(!hints.autocorrect);
+        assert!(!hints.secure, "a deal number is not a secret");
     }
 
     #[test]

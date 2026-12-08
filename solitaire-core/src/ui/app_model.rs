@@ -151,6 +151,11 @@ pub struct AppModel {
     /// Visibility flag for the seed-generator window (Debug →
     /// Generate Seed Games). The window's × button writes false here.
     pub show_seed_gen_window: Rc<Cell<bool>>,
+    /// Whether the hand now on the table has already been announced to
+    /// the host as won (`platform::report_game_won`). Set by
+    /// [`AppModel::mark_won`], cleared whenever a hand is dealt, so
+    /// undoing out of a win and winning again stays one win.
+    win_reported: bool,
 }
 
 impl AppModel {
@@ -187,6 +192,7 @@ impl AppModel {
             last_saved_perf_window: Cell::new((s.perf_window.visible, perf_bounds)),
             show_seed_gen_window: Rc::new(Cell::new(false)),
             frame_history: shared_frame_history(),
+            win_reported: false,
         }
     }
 
@@ -415,6 +421,7 @@ impl AppModel {
         self.session = Some(session);
         self.kind = Some(kind);
         self.screen = Screen::Game;
+        self.win_reported = false;
         self.confirm = None;
         // Any Mom's-specific UI state is per-game; reset so a new
         // Klondike doesn't inherit a stale "waiting for king" or
@@ -422,6 +429,27 @@ impl AppModel {
         self.moms_waiting_king_at = None;
         self.moms_shuffles = 0;
         self.spider_hint = None;
+    }
+
+    /// The player's move has just won the hand on the table: show the won
+    /// screen and announce the win to the host, once per dealt hand.
+    ///
+    /// Every move the player makes that can end a game comes through here
+    /// (`GameWidget`'s drag, click-to-move, double click, Mom's gap swap
+    /// and a deal from the stock). Undo keeps the hand, so winning it again
+    /// after an undo announces nothing more; a new deal, a restart or a
+    /// jump to a deal number deals a fresh hand (`start_game_with_seed`),
+    /// whose win is announced again.
+    pub fn mark_won(&mut self) {
+        self.screen = Screen::Won;
+        if self.win_reported {
+            return;
+        }
+        let Some(kind) = self.kind else {
+            return;
+        };
+        self.win_reported = true;
+        crate::platform::report_game_won(kind.slug());
     }
 
     /// Restart the current deal — same kind, same seed, fresh shuffle.

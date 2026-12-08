@@ -50,6 +50,7 @@ pub fn start() {
     // no-op store and the user just gets defaults — no crash.
     register_local_storage_io();
     register_open_url();
+    register_game_won_event();
     ensure_app();
     // Physical keyboard + clipboard bridge (Escape closes dialogs, F2
     // deals, Cmd/Ctrl+C copies from MarkdownView). agg-gui owns the
@@ -86,6 +87,40 @@ fn register_open_url() {
             let _ = window.open_with_url_and_target(url, "_blank");
         }
     });
+}
+
+/// Announce a won deal to the page hosting the game: a `gfg:score`
+/// `CustomEvent` on `window` whose detail is `{ board: <game>, score: 1 }`,
+/// `<game>` being `klondike`, `freecell`, `spider` or `moms`. A page that
+/// counts wins listens for it; where nothing listens (GitHub Pages) the
+/// event goes unheard. No URL, no request, no account.
+///
+/// The core reports the win from inside the input event that won the game,
+/// while the app and its model are borrowed. `dispatchEvent` runs listeners
+/// before it returns, so the event is dispatched from a microtask instead:
+/// a listener that calls back into this module then finds nothing borrowed.
+fn register_game_won_event() {
+    solitaire_core::platform::set_game_won_reporter(|game| {
+        let game = game.to_string();
+        wasm_bindgen_futures::spawn_local(async move { dispatch_score_event(&game) });
+    });
+}
+
+fn dispatch_score_event(game: &str) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let detail = js_sys::Object::new();
+    let set = |key: &str, value: JsValue| {
+        let _ = js_sys::Reflect::set(&detail, &JsValue::from_str(key), &value);
+    };
+    set("board", JsValue::from_str(game));
+    set("score", JsValue::from_f64(1.0));
+    let init = web_sys::CustomEventInit::new();
+    init.set_detail(&detail);
+    if let Ok(event) = web_sys::CustomEvent::new_with_event_init_dict("gfg:score", &init) {
+        let _ = window.dispatch_event(&event);
+    }
 }
 
 /// Bridge `window.localStorage` into `solitaire_core::platform`'s
@@ -327,12 +362,27 @@ pub fn render(width: u32, height: u32, frame_ms: f64) {
 /// does NOT touch `ux_scale`: Solitaire runs at ux_scale 1.0 and the
 /// touch-target growth (bigger menu rows / HUD buttons / chrome strip) is
 /// handled entirely inside agg-gui's menu metrics + Solitaire's layout.
+///
+/// The operating system decides the profile (agg-gui 0.7): a phone or
+/// tablet is a mobile profile, and Windows, Linux and ChromeOS are
+/// `Desktop` even with a touchscreen, so a mouse user there keeps the
+/// desktop chrome and gets no on-screen keyboard.
+///
+/// On a phone or tablet the on-screen keyboard is on and rises for any
+/// press that focuses a text field (`set_rises_for_mouse`). agg-gui 0.7
+/// raises it only after a finger's or a pen's press, and this shell hands
+/// every pointer to the app as a mouse (`on_mouse_down`, never
+/// `App::on_touch_start`), so without that the keyboard would never come
+/// up for the deal-number field. On a mobile profile every press is a
+/// finger's.
 #[wasm_bindgen]
 pub fn set_client_platform(user_agent: &str, pointer_coarse: bool) {
     let profile = agg_gui::input_profile::input_profile_from_hint(user_agent, pointer_coarse);
     agg_gui::input_profile::set_input_profile(profile);
     agg_gui::set_platform(agg_gui::platform_from_name(user_agent));
-    agg_gui::widgets::on_screen_keyboard::set_enabled(profile.is_mobile_touch());
+    let mobile = profile.is_mobile_touch();
+    agg_gui::widgets::on_screen_keyboard::set_enabled(mobile);
+    agg_gui::widgets::on_screen_keyboard::set_rises_for_mouse(mobile);
     mark_dirty();
 }
 

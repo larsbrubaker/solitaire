@@ -32,6 +32,14 @@ pub const STRIP_VPAD: f64 = 6.0;
 /// has fired this session), matching agg-gui's menu touch metrics.
 /// Queried per layout, never cached: the touch latch can flip at
 /// runtime after the first touch.
+///
+/// The profile is the shell's call. In the browser it comes from the
+/// operating system (`input_profile_from_hint`): phones and tablets get
+/// the touch sizes from the first frame, and a Windows, Linux or ChromeOS
+/// machine keeps the desktop sizes even when its screen takes touch. The
+/// first-touch latch needs a shell that delivers touches as touches (the
+/// native one does); the web shell delivers every pointer as a mouse, so
+/// there only the profile turns the touch sizes on.
 pub fn hud_button_height() -> f64 {
     if agg_gui::input_profile::touch_ui_active() {
         agg_gui::widgets::menu::TOUCH_MIN
@@ -239,6 +247,33 @@ mod tests {
             touch.playfield_rect.height < desk.playfield_rect.height,
             "growing chrome must shrink the playfield on touch"
         );
+        desktop();
+    }
+
+    /// Which machines the browser build sizes for fingers: the profile the
+    /// web shell sets from the user agent and `(pointer: coarse)`. A phone
+    /// and an iPad get the tall strip; a Windows laptop whose touchscreen
+    /// makes Chrome report a coarse pointer keeps the desktop strip.
+    #[test]
+    fn browser_profile_sizes_phones_for_touch_and_touchscreen_desktops_for_the_mouse() {
+        use agg_gui::input_profile::input_profile_from_hint;
+        let _g = profile_guard();
+        let strip_for = |user_agent: &str, pointer_coarse: bool| {
+            desktop();
+            set_input_profile(input_profile_from_hint(user_agent, pointer_coarse));
+            strip_height()
+        };
+        let touch = TOUCH_MIN + STRIP_VPAD * 2.0;
+        let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15";
+        let android = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Mobile";
+        let ipad_as_mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15";
+        let windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/142";
+        assert_eq!(strip_for(iphone, true), touch);
+        assert_eq!(strip_for(android, true), touch);
+        assert_eq!(strip_for(ipad_as_mac, true), touch);
+        assert_eq!(strip_for(ipad_as_mac, false), 48.0, "a Mac with a mouse");
+        assert_eq!(strip_for(windows, false), 48.0);
+        assert_eq!(strip_for(windows, true), 48.0, "a touchscreen laptop");
         desktop();
     }
 

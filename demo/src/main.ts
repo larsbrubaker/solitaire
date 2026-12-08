@@ -1,25 +1,16 @@
 // Browser platform shell for Solitaire.
 //
-// This file owns only DOM/canvas concerns: load wasm-pack output, fetch runtime
-// config, resize the canvas, forward browser input, and drive requestAnimationFrame.
-// Game rules, widget trees, menus, and layout live in solitaire-core.
-
-type RuntimeConfig = {
-  SUPABASE_URL: string;
-  SUPABASE_ANON_KEY: string;
-};
-
-async function loadConfig(): Promise<RuntimeConfig> {
-  // Relative path so this works under any base URL (e.g. larsbrubaker.github.io/solitaire/).
-  const resp = await fetch("runtime-config.json", { cache: "no-store" });
-  if (!resp.ok) throw new Error(`runtime-config.json missing: ${resp.status}`);
-  return await resp.json();
-}
+// This file owns only DOM/canvas concerns: load wasm-pack output, resize the
+// canvas, forward browser input, and drive requestAnimationFrame. Game rules,
+// widget trees, menus, and layout live in solitaire-core.
+//
+// The bundle needs nothing but its own files, so any static host can serve the
+// folder at any path. When the player wins a deal the wasm shell dispatches
+// `gfg:score` on `window` (detail `{ board, score: 1 }`, board being klondike,
+// freecell, spider or moms) for a hosting page that counts wins; on a page
+// that doesn't listen it does nothing.
 
 async function main() {
-  const config = await loadConfig();
-  console.log("solitaire: loaded runtime config for", config.SUPABASE_URL);
-
   const canvas = document.getElementById("solitaire-canvas") as HTMLCanvasElement | null;
   if (!canvas) throw new Error("missing #solitaire-canvas");
 

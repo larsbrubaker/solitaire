@@ -12,9 +12,9 @@ license = "MIT"
 repository = "https://github.com/larsbrubaker/solitaire"
 
 [workspace.dependencies]
-agg-gui = "0.6.0"
-agg-gui-wgpu = { version = "0.8.0", default-features = false }
-agg-gui-shell = "0.8.0"
+agg-gui = "0.8.2"
+agg-gui-wgpu = { version = "0.10.0", default-features = false }
+agg-gui-shell = "0.10.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 web-time = "1"
@@ -27,7 +27,7 @@ web-time = "1"
 # agg-gui's crates path-depend on their own siblings, ../agg-rust and
 # ../tess2-rust, so those checkouts sit beside it too.
 # The version requirements above must match the patched checkout (agg-gui
-# 0.6.x, agg-gui-wgpu and agg-gui-shell 0.8.x) — a mismatched requirement
+# 0.8.x, agg-gui-wgpu and agg-gui-shell 0.10.x) — a mismatched requirement
 # makes a [patch] entry silently inert.
 # ---------------------------------------------------------------------------
 [patch.crates-io]

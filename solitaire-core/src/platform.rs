@@ -13,12 +13,14 @@ type ToggleFn = Box<dyn Fn()>;
 type StorageLoadFn = Box<dyn Fn(&str) -> Option<String>>;
 type StorageSaveFn = Box<dyn Fn(&str, &str)>;
 type OpenUrlFn = Box<dyn Fn(&str)>;
+type GameWonFn = Box<dyn Fn(&str)>;
 
 thread_local! {
     static FULLSCREEN_TOGGLE: RefCell<Option<ToggleFn>> = const { RefCell::new(None) };
     static STORAGE_LOAD: RefCell<Option<StorageLoadFn>> = const { RefCell::new(None) };
     static STORAGE_SAVE: RefCell<Option<StorageSaveFn>> = const { RefCell::new(None) };
     static OPEN_URL: RefCell<Option<OpenUrlFn>> = const { RefCell::new(None) };
+    static GAME_WON: RefCell<Option<GameWonFn>> = const { RefCell::new(None) };
 }
 
 /// Register the platform's fullscreen toggle implementation. Called
@@ -93,4 +95,31 @@ pub fn request_open_url(url: &str) {
             f(url);
         }
     });
+}
+
+/// Register what the host does when the player wins a deal. The WASM
+/// shell dispatches a `gfg:score` DOM event on `window`, which a page
+/// hosting the game may listen for; nothing else is registered anywhere,
+/// so native builds and headless tests announce to no one.
+pub fn set_game_won_reporter(f: impl Fn(&str) + 'static) {
+    GAME_WON.with(|cell| *cell.borrow_mut() = Some(Box::new(f)));
+}
+
+/// Tell the host the player has won a deal of `game` (a
+/// [`crate::games::GameKind::slug`]: `klondike`, `freecell`, `spider` or
+/// `moms`). `AppModel::mark_won` calls this once per dealt hand. No-op if
+/// no platform shell registered a reporter.
+pub fn report_game_won(game: &str) {
+    GAME_WON.with(|cell| {
+        if let Some(f) = cell.borrow().as_ref() {
+            f(game);
+        }
+    });
+}
+
+/// Test-only: drop the registered win reporter so one test's recorder
+/// doesn't hear another's wins when cargo's test runner reuses threads.
+#[cfg(test)]
+pub fn clear_game_won_reporter_for_test() {
+    GAME_WON.with(|cell| *cell.borrow_mut() = None);
 }

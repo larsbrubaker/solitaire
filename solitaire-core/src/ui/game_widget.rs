@@ -12,6 +12,8 @@ mod celebrate;
 mod drag;
 mod hints;
 mod pile_click;
+#[cfg(test)]
+mod win_report_tests;
 
 use std::sync::Arc;
 

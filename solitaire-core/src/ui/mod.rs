@@ -342,6 +342,70 @@ mod tests {
         );
     }
 
+    /// On a phone the web shell hands a finger to the app as a mouse press
+    /// (`solitaire-wasm` forwards every pointer through `on_mouse_down`).
+    /// agg-gui raises its on-screen keyboard for a field such a press
+    /// focuses only when the shell says presses are fingers
+    /// (`set_rises_for_mouse`, which `set_client_platform` turns on for a
+    /// mobile profile). Without it the deal-number field would get no
+    /// keyboard on a phone.
+    #[test]
+    fn deal_number_field_gets_the_phone_keyboard_from_the_web_shells_press() {
+        use agg_gui::widgets::on_screen_keyboard as osk;
+        use agg_gui::{Modifiers, MouseButton};
+
+        let (mut app, model) = build_solitaire_app();
+        model
+            .borrow_mut()
+            .start_game_with_seed(crate::games::GameKind::Klondike, 42);
+        model.borrow_mut().open_play_deal_dialog();
+        let viewport = Size::new(1024.0, 768.0);
+        app.layout(viewport);
+        osk::set_enabled(true);
+        // `layout_room` then reports the keyboard's height while it is up.
+        osk::set_resizes_layout(true);
+
+        // The dialog fills the viewport, so its field's bounds are in
+        // viewport coordinates (Y-up); the press arrives Y-down.
+        let dialog = app
+            .root()
+            .children()
+            .iter()
+            .find(|w| w.type_name() == "PlayDealDialog")
+            .expect("the app hosts the deal-number dialog");
+        let field = dialog.children()[0].bounds();
+        let (x, y) = (
+            field.x + field.width * 0.5,
+            viewport.height - (field.y + field.height * 0.5),
+        );
+        let press_field = |app: &mut App| {
+            app.on_mouse_down(x, y, MouseButton::Left, Modifiers::default());
+            app.on_mouse_up(x, y, MouseButton::Left, Modifiers::default());
+            app.layout(viewport);
+        };
+
+        osk::set_rises_for_mouse(false);
+        press_field(&mut app);
+        let room_for_a_mouse = osk::layout_room(viewport);
+
+        osk::set_rises_for_mouse(true);
+        press_field(&mut app);
+        let room_for_the_shells_press = osk::layout_room(viewport);
+
+        osk::set_rises_for_mouse(false);
+        osk::set_resizes_layout(false);
+        osk::set_enabled(false);
+
+        assert_eq!(
+            room_for_a_mouse, 0.0,
+            "a mouse user types on a physical keyboard"
+        );
+        assert!(
+            room_for_the_shells_press > 0.0,
+            "a phone's press on the deal-number field must raise the keyboard"
+        );
+    }
+
     /// Companion check: clicking the title-screen body (well below the
     /// menu strip) still reaches `TitleWidget`, so the buttons remain
     /// usable from the title screen.
