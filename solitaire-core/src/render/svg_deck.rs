@@ -358,8 +358,8 @@ mod tests {
             src.extend_from_slice(&[0x33, 0x55, 0x99, 0xff]);
         }
         let out = lcd_subpixel_collapse(&src, src_w, h, out_w);
-        for px in out.chunks_exact(4) {
-            assert_eq!(px, [0x33, 0x55, 0x99, 0xff]);
+        for px in out.as_chunks::<4>().0 {
+            assert_eq!(*px, [0x33, 0x55, 0x99, 0xff]);
         }
     }
 
@@ -470,15 +470,21 @@ mod tests {
         assert_ne!(face, back);
 
         let face_whiteish = face
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|px| px[3] > 200 && px[0] > 220 && px[1] > 220 && px[2] > 220)
             .count();
         let face_redish = face
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|px| px[3] > 200 && px[0] > 120 && px[1] < 80 && px[2] < 80)
             .count();
         let back_whiteish = back
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|px| px[3] > 200 && px[0] > 220 && px[1] > 220 && px[2] > 220)
             .count();
         assert!(face_whiteish > 1000, "face should contain white card body");

@@ -191,7 +191,7 @@ mod tests {
         // generator broke.
         let (_, _, buf) = app_icon_rgba();
         let first: &[u8] = &buf[0..4];
-        let mixed = buf.chunks_exact(4).any(|p| p != first);
+        let mixed = buf.as_chunks::<4>().0.iter().any(|p| p[..] != *first);
         assert!(mixed, "icon should have multiple colours");
     }
 

@@ -46,12 +46,10 @@ pub fn klondike_seeds() -> Vec<u64> {
 
 fn decode_seeds(bytes: &[u8]) -> Vec<u64> {
     bytes
-        .chunks_exact(8)
-        .map(|c| {
-            let mut buf = [0u8; 8];
-            buf.copy_from_slice(c);
-            u64::from_le_bytes(buf)
-        })
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|c| u64::from_le_bytes(*c))
         .collect()
 }
 

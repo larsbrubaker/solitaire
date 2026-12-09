@@ -217,12 +217,10 @@ fn existing_seeds(path: &PathBuf) -> std::collections::HashSet<u64> {
         return Default::default();
     };
     bytes
-        .chunks_exact(8)
-        .map(|c| {
-            let mut buf = [0u8; 8];
-            buf.copy_from_slice(c);
-            u64::from_le_bytes(buf)
-        })
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|c| u64::from_le_bytes(*c))
         .collect()
 }
 
