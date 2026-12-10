@@ -1,0 +1,32 @@
+# Release builds of Solitaire, through the rust-apps family's shared release workflow in
+# NativeInstaller: a Linux tar.gz, a Windows zip and setup exe, and a macOS universal zip.
+#
+# A tag `v*` (matching the workspace version) builds everything and publishes a GitHub Release.
+# A manual run (workflow_dispatch) only builds the packages and keeps them as workflow artifacts.
+#
+# The uninstall GUID identifies Solitaire's install on every PC: it must never change.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    uses: larsbrubaker/NativeInstaller/.github/workflows/rust-app-release.yml@main
+    with:
+      name: Solitaire
+      id: solitaire
+      package: solitaire-native
+      bin: solitaire-native
+      siblings: agg-gui agg-rust tess2-rust
+      ico: assets/icon/solitaire.ico
+      png: assets/icon/solitaire-1024.png
+      uninstall-guid: "{F6F15873-FC25-42FC-ADCF-E44F98BFDD14}"
+      # The repo has no LICENSE file yet (Cargo.toml says MIT), so only the README ships.
+      files: README.md
+      macos-category: public.app-category.card-games
