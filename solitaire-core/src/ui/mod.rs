@@ -48,7 +48,9 @@ const FONT_BYTES: &[u8] = include_bytes!("../../assets/CascadiaCode.ttf");
 /// when rendering icon code points from [`crate::ui::icons`].
 const FA_FONT_BYTES: &[u8] = include_bytes!("../../assets/fa.ttf");
 
-fn load_default_font() -> Arc<Font> {
+/// Load the UI text font (CascadiaCode). Public so a shell can hand the same face to
+/// sheets it stacks over the app (see [`build_solitaire_app_with`]).
+pub fn load_default_font() -> Arc<Font> {
     Arc::new(Font::from_slice(FONT_BYTES).expect("solitaire default font"))
 }
 
@@ -104,6 +106,13 @@ fn solitaire_visuals() -> agg_gui::theme::Visuals {
 /// shared `AppModel`) and a clone of the [`SharedModel`] so the
 /// platform shell can push frame timings, drain pending URLs, etc.
 pub fn build_solitaire_app() -> (App, SharedModel) {
+    build_solitaire_app_with(Vec::new())
+}
+
+/// [`build_solitaire_app`] with `overlays` stacked above everything else: sheets a shell owns,
+/// such as the native shell's crash-report prompt (the crash reporter is native-only, so the
+/// core does not depend on it).
+pub fn build_solitaire_app_with(overlays: Vec<Box<dyn agg_gui::Widget>>) -> (App, SharedModel) {
     let model = shared_model();
     // Apply the Solitaire dark-green visuals once at startup so
     // every `ctx.visuals()`-driven paint (menu bar, popups,
@@ -142,7 +151,7 @@ pub fn build_solitaire_app() -> (App, SharedModel) {
     // `MenuBarHost`. With the menu on top, its narrow `hit_test`
     // (only the 26 px bottom strip) lets clicks on title-screen
     // buttons fall through to the title widget below.
-    let stack = OverlayStack::new()
+    let mut stack = OverlayStack::new()
         .add(Box::new(root))
         .add(Box::new(game))
         .add(Box::new(title))
@@ -153,6 +162,9 @@ pub fn build_solitaire_app() -> (App, SharedModel) {
         .add(Box::new(help))
         .add(Box::new(confirm))
         .add(Box::new(play_deal));
+    for overlay in overlays {
+        stack = stack.add(overlay);
+    }
 
     (App::new(Box::new(stack)), model)
 }

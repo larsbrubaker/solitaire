@@ -17,7 +17,8 @@
 //!   *fullscreen-flag* persistence (the shell's [`WindowBoundsStore`] only
 //!   carries size + maximized), the stale-monitor position recovery, the
 //!   fullscreen-toggle bridge into `solitaire_core::platform`, and the
-//!   Performance-window frame-history feed.
+//!   Performance-window frame-history feed, and the crash reporter (a panic
+//!   is saved beside the settings; the next start sends it or asks once).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -30,7 +31,7 @@ use agg_gui_shell::{
     run, Frame, SavedBounds, ShellConfig, ShellControl, ShellError, ShellHost, WindowBoundsStore,
 };
 use serde::{Deserialize, Serialize};
-use solitaire_core::ui::build_solitaire_app;
+use solitaire_core::ui::{build_solitaire_app_with, load_default_font};
 
 const WINDOW_STATE_KEY: &str = "solitaire-native:window-state:v1";
 const DEFAULT_WINDOW_W: u32 = 1024;
@@ -289,6 +290,18 @@ impl ShellHost for SolitaireHost {
 }
 
 fn main() -> Result<(), ShellError> {
+    // Panic reports go beside the settings file and are offered on the next start. Release
+    // builds carry the ingest key (CRASH_REPORTER_KEY, the release workflow's secret); other
+    // builds keep reports but never send them.
+    let reporter = storage_path()
+        .and_then(|path| path.parent().map(PathBuf::from))
+        .map(|dir| {
+            crash_report::install(crash_report::Config::new(
+                env!("CARGO_PKG_VERSION"),
+                option_env!("CRASH_REPORTER_KEY"),
+                dir,
+            ))
+        });
     let _ = dotenvy::dotenv();
     register_file_storage_io();
 
@@ -323,7 +336,21 @@ fn main() -> Result<(), ShellError> {
         // the wasm shell. The device scale is already known here.
         agg_gui::font_settings::set_lcd_enabled(agg_gui::device_scale() <= 1.25);
 
-        let (app, shared_model) = build_solitaire_app();
+        // Reports a previous run left: send them, or ask once (the answer is remembered).
+        let mut overlays = Vec::new();
+        if let Some(reporter) = &reporter {
+            match reporter.next_step() {
+                crash_report::NextStep::Send => reporter.send_pending(),
+                crash_report::NextStep::Ask(count) => overlays.push(crash_report::prompt::sheet(
+                    reporter,
+                    "Solitaire",
+                    count,
+                    load_default_font(),
+                )),
+                crash_report::NextStep::Nothing => {}
+            }
+        }
+        let (app, shared_model) = build_solitaire_app_with(overlays);
         let frame_history = shared_model.borrow().frame_history.clone();
         let perf_window_visible = shared_model.borrow().show_performance_window.clone();
 
