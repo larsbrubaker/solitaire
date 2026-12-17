@@ -148,7 +148,7 @@ impl Panel<'_> {
             if code.is_empty() {
                 Action::Ignore
             } else {
-                Action::Confirm(json!(["code", code]))
+                Action::Confirm(Command::Code(code.into()))
             },
         );
     }
@@ -176,7 +176,7 @@ impl Panel<'_> {
                 self.button(
                     Rect::new(x + i as f64 * step, footer, step, 42.),
                     &format!("{label}  ›"),
-                    Action::Confirm(json!(["option", i])),
+                    Action::Confirm(Command::Variant),
                 );
             }
             footer += 44.;
@@ -222,13 +222,13 @@ impl Panel<'_> {
             (
                 "Undo",
                 if b.undo > 0 {
-                    Action::Send(json!(["undo"]))
+                    Action::Send(Command::Undo)
                 } else {
                     Action::Ignore
                 },
             ),
-            ("Restart", Action::Confirm(json!(["new"]))),
-            ("New", Action::Confirm(json!(["new", seed()]))),
+            ("Restart", Action::Confirm(Command::Deal(None))),
+            ("New", Action::Confirm(Command::Deal(Some(seed())))),
             ("Rules", Action::Rules),
         ];
         let stacked = w < 620. && !b.buttons.is_empty();
@@ -238,7 +238,7 @@ impl Panel<'_> {
             actions.push((
                 label.as_str(),
                 if *enabled {
-                    Action::Send(json!(["button", i]))
+                    Action::Send(Command::Button(i))
                 } else {
                     Action::Ignore
                 },

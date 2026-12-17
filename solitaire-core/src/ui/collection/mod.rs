@@ -10,7 +10,7 @@ use agg_gui::{
     text::Font,
     widget::Widget,
 };
-use engine::{Board, Engine};
+use engine::{Board, Command, Engine};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -24,8 +24,8 @@ enum Action {
     Rules,
     Back,
     Open(usize),
-    Send(Value),
-    Confirm(Value),
+    Send(Command),
+    Confirm(Command),
     Ignore,
 }
 struct CollectionState {
@@ -35,17 +35,15 @@ struct CollectionState {
     page: usize,
     code: Option<String>,
     rules: bool,
-    confirm: Option<Value>,
+    confirm: Option<Command>,
 }
 impl CollectionState {
     fn new() -> Result<Self, String> {
-        let engine = Engine::new()?;
         let saved = platform::storage_load(STORAGE)
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
             .filter(Value::is_object);
-        let mut games: Vec<(String, String)> =
-            serde_json::from_str(&engine.call(&json!(["list", saved]).to_string())?)
-                .map_err(|e| e.to_string())?;
+        let engine = Engine::new(saved.unwrap_or_else(|| json!({})));
+        let mut games = engine.catalog();
         games.sort_by_key(|g| g.1.to_lowercase());
         Ok(Self {
             engine,
@@ -57,13 +55,14 @@ impl CollectionState {
             confirm: None,
         })
     }
-    fn send(&mut self, msg: Value) -> Result<(), String> {
-        let res = self.engine.call(&msg.to_string())?;
-        let board: Board = serde_json::from_str(&res).map_err(|e| e.to_string())?;
-        if board.done || msg[0] == "option" {
-            platform::storage_save(STORAGE, &self.engine.call(r#"["save"]"#)?);
+    fn send(&mut self, msg: Command) -> Result<(), String> {
+        let code = matches!(msg, Command::Code(_));
+        let save = matches!(msg, Command::Variant);
+        let board = self.engine.send(msg)?;
+        if board.done || save {
+            platform::storage_save(STORAGE, &self.engine.history.to_string());
         }
-        if msg[0] == "code" {
+        if code {
             self.rules = false;
             self.code = None;
         }
@@ -73,7 +72,7 @@ impl CollectionState {
     }
     fn action(&mut self, a: Action) -> Result<(), String> {
         match a {
-            Action::Open(i) => self.send(json!(["open", self.games[i].0, seed()]))?,
+            Action::Open(i) => self.send(Command::Open(self.games[i].0.clone(), seed()))?,
             Action::List => {
                 self.board = None;
                 self.rules = false;
@@ -137,7 +136,7 @@ impl Collection {
             .map(|(_, a)| a.clone())
             .unwrap_or_else(|| {
                 if let Some((x, y, s)) = self.transform {
-                    Action::Send(json!(["click", (p.x - x) / s, (y - p.y) / s]))
+                    Action::Send(Command::Click((p.x - x) / s, (y - p.y) / s))
                 } else {
                     Action::Ignore
                 }

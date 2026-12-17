@@ -25,7 +25,9 @@ The collection includes 55 games and 67 rule configurations. It adds 51 distinct
 - To play the same deal as a friend, select the same game and options, then tap **Rules** and the deal number. Enter the case-sensitive code and choose **Play deal**.
 - **Games** leaves your table and undo history available until you close or reload the app. Statistics and variant preferences are saved locally, separately from the original games.
 
-The original Workbench rules and deal generator live in [solitaire-core/rules](solitaire-core/rules). The desktop build uses QuickJS and the web build uses a bundled JavaScript module. Both use the Rust card renderer, controls and input handling. Run `cargo test -p solitaire-core --lib collection` to exercise all configurations, including Marlin's card conservation, replay and undo checks.
+Desktop and web share the [Rust rules engine](solitaire-core/src/ui/collection/engine). Marlin’s original Workbench provided the game definitions, deal algorithm and reference results. The catalog contains layout data, button labels, options and instructions. All deals, move checks, automatic moves, scoring and undo run in Rust.
+
+Run `cargo test -p solitaire-core --lib collection` to exercise the collection. The reference test replays three deals per configuration with seeds 1001 through 1003. Each trace compares card locations, face-up state, generator state, turn counts, completion, legal moves and enabled buttons before the next action. The reference data is compiled only for tests.
 
 ## Quick start
 

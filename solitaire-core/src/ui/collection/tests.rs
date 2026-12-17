@@ -40,7 +40,7 @@ fn collection_navigation_and_undo() {
         1
     );
     render(&mut widget, &mut fb);
-    tap(&mut widget, |a| matches!(a,Action::Send(v) if v[0]=="undo"));
+    tap(&mut widget, |a| matches!(a, Action::Send(Command::Undo)));
     assert_eq!(
         widget.state.as_ref().unwrap().board.as_ref().unwrap().undo,
         0
