@@ -365,6 +365,17 @@ fn hit_test_overlapping_piles_prefers_higher_id() {
             card_idx: 0
         })
     );
+
+    // A hidden, unoccupied socket leaves the lower card fully visible.
+    set.get_mut(1).cards.clear();
+    set.get_mut(1).show_empty_slot = false;
+    assert_eq!(
+        set.hit_test(100.0 + CARD_W / 2.0, 100.0 + CARD_H / 2.0),
+        Some(HitResult::Card {
+            pile: 0,
+            card_idx: 0
+        })
+    );
 }
 
 #[test]

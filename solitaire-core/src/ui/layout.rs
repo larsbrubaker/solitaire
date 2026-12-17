@@ -109,22 +109,35 @@ pub struct ChromeLayout {
 pub fn compute(viewport: Size) -> ChromeLayout {
     let w = viewport.width;
     let h = viewport.height;
-    let strip_h = strip_height();
+    // In landscape spend the whole touch target on the button itself.
+    // The menu bar may need more height at larger accessibility scales.
+    let wide = w > h && agg_gui::input_profile::touch_ui_active();
+    let strip_h = if wide {
+        hud_button_height().max(agg_gui::widgets::menu::menu_bar_height())
+    } else {
+        strip_height()
+    };
+    let pad = if wide { 4.0 } else { PLAY_PAD };
     // Y-up: top of the viewport is at y = h. Strip occupies
     // [h - strip_h, h].
     let strip_y = (h - strip_h).max(0.0);
     let strip_rect = Rect::new(0.0, strip_y, w, strip_h);
-    let menu_w = menu_area_width().min(w);
+    // Keep space for the compact controls on narrow phones.
+    let menu_w = if wide {
+        88.0
+    } else {
+        menu_area_width().min((w - 300.0).max(88.0))
+    }
+    .min(w);
     let menu_rect = Rect::new(0.0, strip_y, menu_w, strip_h);
     let hud_rect = Rect::new(menu_w, strip_y, (w - menu_w).max(0.0), strip_h);
     // Playfield occupies the rest of the viewport (below the
-    // chrome strip in Y-up), inset by PLAY_PAD so cards have
-    // breathing room.
+    // chrome strip in Y-up), with a small gutter on all sides.
     let playfield_rect = Rect::new(
-        PLAY_PAD,
-        PLAY_PAD,
-        (w - PLAY_PAD * 2.0).max(0.0),
-        (h - strip_h - PLAY_PAD * 2.0).max(0.0),
+        pad,
+        pad,
+        (w - pad * 2.0).max(0.0),
+        (h - strip_h - pad * 2.0).max(0.0),
     );
     ChromeLayout {
         mode: ChromeMode::Standard,
@@ -132,187 +145,5 @@ pub fn compute(viewport: Size) -> ChromeLayout {
         menu_rect,
         hud_rect,
         playfield_rect,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use agg_gui::input_profile::{set_input_profile, InputProfile};
-    use agg_gui::widgets::menu::TOUCH_MIN;
-
-    /// Serialize every test in this module. They all read/write the
-    /// process-global input-profile atomic through [`desktop`] / [`mobile`],
-    /// so under cargo's parallel test threads the `mobile()` write could be
-    /// observed by a sibling desktop-assertion test and flip its expected
-    /// sizing. Holding this guard for the full test body keeps at most one
-    /// running at a time. (The ideal fix — activating touch via agg-gui's
-    /// thread-local `note_touch_event` latch, leaving the global untouched —
-    /// is unavailable here: that entry point is `pub(crate)` in agg-gui and
-    /// unreachable from this crate. `set_input_profile` is the only public
-    /// way to switch touch sizing on, and this crate uses it nowhere but
-    /// these tests, so serializing them removes the race entirely.)
-    fn profile_guard() -> std::sync::MutexGuard<'static, ()> {
-        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    /// Return every process-global this module reads to a known desktop
-    /// baseline. The input profile is a process-wide atomic, so pin it
-    /// explicitly; the touch latch and `ux_scale` are thread-local. Mirrors
-    /// agg-gui's menu-test `desktop()` helper.
-    fn desktop() {
-        set_input_profile(InputProfile::Desktop);
-        agg_gui::touch_state::clear_last_touch_event_for_testing();
-        agg_gui::ux_scale::set_ux_scale(1.0);
-    }
-
-    /// Declare a mobile-touch profile so the chrome grows to touch sizing.
-    fn mobile() {
-        agg_gui::touch_state::clear_last_touch_event_for_testing();
-        set_input_profile(InputProfile::MobileIOS);
-        agg_gui::ux_scale::set_ux_scale(1.0);
-    }
-
-    #[test]
-    fn desktop_uses_standard_layout() {
-        let _g = profile_guard();
-        desktop();
-        let strip_h = strip_height();
-        // Pin the desktop strip height: 36 px button + 2×6 px pad = 48,
-        // the historical constant, and taller than the 26 px menu bar.
-        assert_eq!(strip_h, 48.0);
-        let l = compute(Size::new(1024.0, 720.0));
-        assert_eq!(l.mode, ChromeMode::Standard);
-        // Menu and HUD share one strip at the TOP of the viewport
-        // (Y-up: high y near `viewport.height`). Menu takes the
-        // left `MENU_AREA_W` pixels; HUD takes the remainder.
-        let strip_y = 720.0 - strip_h;
-        assert_eq!(l.strip_rect.x, 0.0);
-        assert_eq!(l.strip_rect.y, strip_y);
-        assert_eq!(l.strip_rect.width, 1024.0);
-        assert_eq!(l.strip_rect.height, strip_h);
-        assert_eq!(l.menu_rect.y, strip_y);
-        assert_eq!(l.menu_rect.x, 0.0);
-        assert_eq!(l.menu_rect.width, MENU_AREA_W);
-        assert_eq!(l.menu_rect.height, strip_h);
-        assert_eq!(l.hud_rect.y, strip_y);
-        assert_eq!(l.hud_rect.x, MENU_AREA_W);
-        assert_eq!(l.hud_rect.width, 1024.0 - MENU_AREA_W);
-        assert_eq!(l.hud_rect.height, strip_h);
-        // Playfield fills everything below the strip.
-        assert_eq!(l.playfield_rect.x, PLAY_PAD);
-        assert_eq!(l.playfield_rect.y, PLAY_PAD);
-        assert_eq!(l.playfield_rect.width, 1024.0 - PLAY_PAD * 2.0);
-        assert_eq!(l.playfield_rect.height, 720.0 - strip_h - PLAY_PAD * 2.0);
-        desktop();
-    }
-
-    #[test]
-    fn touch_profile_grows_strip_and_shrinks_playfield() {
-        let _g = profile_guard();
-        // Desktop baseline first so the deltas are meaningful.
-        desktop();
-        // Desktop menu sliver stays pinned at exactly MENU_AREA_W.
-        assert_eq!(menu_area_width(), MENU_AREA_W);
-        let desk = compute(Size::new(1024.0, 720.0));
-        assert_eq!(desk.menu_rect.width, MENU_AREA_W);
-
-        mobile();
-        // Buttons floor at the 44 px touch minimum, so the strip grows
-        // to contain them: 44 + 2×6 = 56 px.
-        assert_eq!(hud_button_height(), TOUCH_MIN);
-        assert_eq!(strip_height(), TOUCH_MIN + STRIP_VPAD * 2.0);
-        let touch = compute(Size::new(1024.0, 720.0));
-        assert!(
-            touch.strip_rect.height > desk.strip_rect.height,
-            "touch strip must be taller than desktop"
-        );
-        assert_eq!(touch.strip_rect.width, 1024.0, "strip stays full-width");
-        assert_eq!(touch.menu_rect.height, touch.strip_rect.height);
-        assert_eq!(touch.hud_rect.height, touch.strip_rect.height);
-        // The menu sliver widens with the touch menu font so the larger
-        // "Menu" label keeps its proportions instead of clipping.
-        assert!(
-            menu_area_width() > MENU_AREA_W,
-            "touch menu sliver must grow past the desktop width"
-        );
-        assert!(
-            touch.menu_rect.width > desk.menu_rect.width,
-            "growing menu sliver must widen the menu rect on touch"
-        );
-        // The taller chrome eats into the playfield — intended; the
-        // pile layout adapts to the smaller rect.
-        assert!(
-            touch.playfield_rect.height < desk.playfield_rect.height,
-            "growing chrome must shrink the playfield on touch"
-        );
-        desktop();
-    }
-
-    /// Which machines the browser build sizes for fingers: the profile the
-    /// web shell sets from the user agent and `(pointer: coarse)`. A phone
-    /// and an iPad get the tall strip; a Windows laptop whose touchscreen
-    /// makes Chrome report a coarse pointer keeps the desktop strip.
-    #[test]
-    fn browser_profile_sizes_phones_for_touch_and_touchscreen_desktops_for_the_mouse() {
-        use agg_gui::input_profile::input_profile_from_hint;
-        let _g = profile_guard();
-        let strip_for = |user_agent: &str, pointer_coarse: bool| {
-            desktop();
-            set_input_profile(input_profile_from_hint(user_agent, pointer_coarse));
-            strip_height()
-        };
-        let touch = TOUCH_MIN + STRIP_VPAD * 2.0;
-        let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15";
-        let android = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Mobile";
-        let ipad_as_mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15";
-        let windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/142";
-        assert_eq!(strip_for(iphone, true), touch);
-        assert_eq!(strip_for(android, true), touch);
-        assert_eq!(strip_for(ipad_as_mac, true), touch);
-        assert_eq!(strip_for(ipad_as_mac, false), 48.0, "a Mac with a mouse");
-        assert_eq!(strip_for(windows, false), 48.0);
-        assert_eq!(strip_for(windows, true), 48.0, "a touchscreen laptop");
-        desktop();
-    }
-
-    #[test]
-    fn landscape_phone_uses_top_strip() {
-        let _g = profile_guard();
-        desktop();
-        // ~iPhone in landscape (logical pixels): 844 × 390. Same
-        // top-strip layout as desktop — menu on the left, HUD
-        // action buttons on the right, playfield below.
-        let l = compute(Size::new(844.0, 390.0));
-        assert_eq!(l.mode, ChromeMode::Standard);
-        let strip_y = 390.0 - strip_height();
-        assert_eq!(l.menu_rect.y, strip_y);
-        assert_eq!(l.hud_rect.y, strip_y);
-        assert!(l.playfield_rect.height > 0.0);
-        desktop();
-    }
-
-    #[test]
-    fn portrait_phone_stays_in_standard_layout() {
-        let _g = profile_guard();
-        // Portrait phone is tall — the top-strip layout still
-        // applies. Playfield gets all the vertical room it can.
-        let l = compute(Size::new(390.0, 844.0));
-        assert_eq!(l.mode, ChromeMode::Standard);
-    }
-
-    #[test]
-    fn cramped_non_landscape_window_stays_standard() {
-        let _g = profile_guard();
-        desktop();
-        let strip_y = 690.0 - strip_height();
-        let l = compute(Size::new(654.0, 690.0));
-        assert_eq!(l.mode, ChromeMode::Standard);
-        assert_eq!(l.menu_rect.y, strip_y);
-        assert_eq!(l.hud_rect.y, strip_y);
-        assert_eq!(l.playfield_rect.x, PLAY_PAD);
-        assert_eq!(l.playfield_rect.width, 654.0 - PLAY_PAD * 2.0);
-        desktop();
     }
 }

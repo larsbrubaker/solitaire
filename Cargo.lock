@@ -3807,7 +3807,7 @@ dependencies = [
 
 [[package]]
 name = "solitaire-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "agg-gui",
  "ehttp",
@@ -3825,7 +3825,7 @@ dependencies = [
 
 [[package]]
 name = "solitaire-native"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "agg-gui",
  "agg-gui-shell",
@@ -3841,7 +3841,7 @@ dependencies = [
 
 [[package]]
 name = "solitaire-wasm"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "agg-gui",
  "agg-gui-wgpu",

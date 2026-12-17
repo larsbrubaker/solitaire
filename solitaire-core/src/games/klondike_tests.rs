@@ -264,11 +264,10 @@ fn tall_rect_keeps_top_row_layout() {
     let rules = Klondike::with_draw_count(3);
     let slots = rules.pile_layout(Rect::new(0.0, 0.0, 390.0, 800.0));
     let eq = |a: f64, b: f64| (a - b).abs() < 1e-6;
-    // Pin the historical top-row layout: width-bound cards of
-    // (390 - 6*12) / 7 = 45.428… wide, aspect 1.4.
-    let card_w = 318.0 / 7.0;
+    // Portrait boards use four-pixel gutters to maximize card width.
+    let card_w = (390.0 - 6.0 * 4.0) / 7.0;
     let card_h = card_w * crate::games::CARD_ASPECT;
-    let col_pitch = card_w + 12.0;
+    let col_pitch = card_w + 4.0;
     assert!(eq(slots[STOCK as usize].card_h, card_h));
     assert!(eq(slots[STOCK as usize].origin_x, 0.0));
     assert!(eq(slots[STOCK as usize].origin_y, 800.0 - card_h));

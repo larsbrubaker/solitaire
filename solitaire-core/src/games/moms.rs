@@ -77,29 +77,44 @@ fn one_rank_lower_same_suit(c: &Card) -> Option<(Suit, Rank)> {
 
 impl GameRules for MomsSolitaire {
     fn pile_layout(&self, rect: Rect) -> Vec<PileSlot> {
-        // 13 cols × 4 rows of cards. Pick card size that fits both
-        // dimensions; Mom's never expands further so this is the
-        // ENTIRE board geometry.
-        let col_gap = 6.0;
-        let row_gap = 8.0;
-        let card_w_by_width = (rect.width - col_gap * (COLS as f64 - 1.0)) / COLS as f64;
-        let card_h_by_height = (rect.height - row_gap * (ROWS as f64 - 1.0)) / ROWS as f64;
-        let card_h = (card_w_by_width * CARD_ASPECT).min(card_h_by_height);
+        // Keep the logical run order and pile ids stable on rotation.
+        // On tall screens, fan each run down the screen so the exposed
+        // part of every card is large enough to read and tap.
+        let wide = super::wide_touch_board(rect);
+        let vertical = rect.height > rect.width * 1.25;
+        let (cols, rows) = if vertical { (ROWS, COLS) } else { (COLS, ROWS) };
+        let (cols, rows) = (f64::from(cols), f64::from(rows));
+        let (col_gap, row_gap, fan) = if vertical {
+            (10.0, 0.0, 0.66)
+        } else if wide {
+            (3.0, 3.0, 1.0)
+        } else {
+            (6.0, 8.0, 1.0)
+        };
+        // Reserve the King prompt above the first row even before a
+        // gap is selected, so choosing a King never moves the targets.
+        // Landscape phones show the prompt in the toolbar instead.
+        let height = if wide {
+            rect.height
+        } else {
+            (rect.height - 44.0).max(1.0)
+        };
+        let by_width = (rect.width - col_gap * (cols - 1.0)) / cols;
+        let by_height = (height - row_gap * (rows - 1.0)) / (1.0 + fan * (rows - 1.0));
+        let card_h = (by_width * CARD_ASPECT).min(by_height).max(1.0);
         let card_w = card_h / CARD_ASPECT;
         let col_pitch = card_w + col_gap;
-        let row_pitch = card_h + row_gap;
-        let used_w = COLS as f64 * card_w + (COLS as f64 - 1.0) * col_gap;
-        let used_h = ROWS as f64 * card_h + (ROWS as f64 - 1.0) * row_gap;
+        let row_pitch = card_h * fan + row_gap;
+        let used_w = card_w + (cols - 1.0) * col_pitch;
+        let used_h = card_h + (rows - 1.0) * row_pitch;
         let left = rect.x + (rect.width - used_w) / 2.0;
-        // Y-up: top row sits at the TOP of `rect`, then rows step
-        // downward (smaller Y). Center the full grid vertically inside
-        // the available height.
-        let top_row_origin_y = rect.y + rect.height - (rect.height - used_h) / 2.0 - card_h;
+        let top_row_origin_y = rect.y + (height + used_h) / 2.0 - card_h;
         let mut out = Vec::with_capacity((COLS * ROWS) as usize);
         for y in 0..ROWS {
             for x in 0..COLS {
-                let ox = left + x as f64 * col_pitch;
-                let oy = top_row_origin_y - y as f64 * row_pitch;
+                let (col, row) = if vertical { (y, x) } else { (x, y) };
+                let ox = left + f64::from(col) * col_pitch;
+                let oy = top_row_origin_y - f64::from(row) * row_pitch;
                 out.push(
                     PileSlot::new(
                         cell_id(x, y),

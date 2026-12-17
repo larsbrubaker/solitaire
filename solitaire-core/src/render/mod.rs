@@ -2,9 +2,8 @@
 //! pattern playing cards deck PLUS CC0", from Wikimedia Commons),
 //! rasterised through agg-gui's SVG renderer when cards are first drawn
 //! at a given size.
-//! `card_face.rs` and `card_back.rs` retain procedural fallbacks that
-//! aren't currently wired into the atlas; keep them around as reference
-//! art and as a starting point for future deck themes.
+//! Narrow layouts use the large-index faces in `card_face.rs` so the
+//! exposed part of a stack shows both the rank and the suit.
 
 pub mod atlas;
 mod card_back;

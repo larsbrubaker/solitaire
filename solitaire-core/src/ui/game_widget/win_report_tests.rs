@@ -210,7 +210,8 @@ fn undoing_the_win_and_winning_again_reports_once() {
     assert_eq!(wins.heard(), ["klondike"]);
 
     // Undo, as the HUD's button does, then play the same card again.
-    assert!(model.borrow_mut().session.as_mut().unwrap().try_undo());
+    model.borrow_mut().undo();
+    assert_eq!(model.borrow().screen, Screen::Game);
     assert!(!model.borrow().session.as_ref().unwrap().is_won());
     drag(&mut widget, &model, plays[0]);
     assert!(model.borrow().session.as_ref().unwrap().is_won());

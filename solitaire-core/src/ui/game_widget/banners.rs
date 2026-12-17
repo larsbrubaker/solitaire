@@ -15,7 +15,8 @@ pub(super) fn paint_win_banner(ctx: &mut dyn DrawCtx, font: &Arc<Font>, rect: Re
     let pad = 30.0;
     let label = "You Won!";
     ctx.set_font(font.clone());
-    ctx.set_font_size(56.0);
+    let size = 56.0_f64.min(((rect.width - 2.0 * pad) / 5.0).max(1.0));
+    ctx.set_font_size(size);
     let m = ctx.measure_text(label);
     let lw = m.map(|t| t.width).unwrap_or(280.0);
     let bw = lw + pad * 2.0;
@@ -27,7 +28,9 @@ pub(super) fn paint_win_banner(ctx: &mut dyn DrawCtx, font: &Arc<Font>, rect: Re
     ctx.set_fill_color(bg);
     ctx.fill();
     ctx.set_fill_color(fg);
-    ctx.fill_text(label, bx + pad, by + (bh - 56.0) / 2.0);
+    if let Some(metrics) = m {
+        ctx.fill_text(label, bx + pad, by + metrics.centered_baseline_y(bh));
+    }
 }
 
 /// Status banner for Mom's Solitaire's "select a King for the empty

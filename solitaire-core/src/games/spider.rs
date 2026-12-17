@@ -174,6 +174,9 @@ impl GameRules for Spider {
         // left column, cascades center, stock right) that frees a full
         // card-height for the cascades on wide viewports. Whichever
         // yields the larger card wins (ties prefer TopRow).
+        // On landscape phones completed suits can sit below the stock,
+        // returning a full column to the ten playable cascades.
+        let shared_side = super::wide_touch_board(rect);
         let (fit, arrangement, budget) = super::pick_board_fit(
             rect,
             10.0,
@@ -186,8 +189,12 @@ impl GameRules for Spider {
                 },
                 super::BoardCandidate {
                     arrangement: super::BoardArrangement::SideColumns,
-                    cols: SIDE_COLS,
-                    vert_budget: SIDE_BUDGET_CARDS,
+                    cols: if shared_side {
+                        N_CASCADES + 1
+                    } else {
+                        SIDE_COLS
+                    },
+                    vert_budget: if shared_side { 2.6 } else { SIDE_BUDGET_CARDS },
                 },
             ],
         );
@@ -257,13 +264,20 @@ impl GameRules for Spider {
                 }
             }
             super::BoardArrangement::SideColumns => {
-                // Left column: all 8 foundations stacked with
-                // overlapping origins, stepping downward from the top.
-                // The step spreads the 8 slots across the full column
-                // height so they don't cram at the top of an otherwise
-                // empty column.
-                let found_step =
-                    super::stacked_side_step(rect.height, card_h, 8, card_h * SIDE_FOUNDATION_STEP);
+                let stock_col = if shared_side { 10.0 } else { 11.0 };
+                let found_col = if shared_side { stock_col } else { 0.0 };
+                let offset = if shared_side { fit.row_pitch } else { 0.0 };
+                let room = rect.height - offset;
+                let found_step = super::stacked_side_step(
+                    room,
+                    card_h,
+                    8,
+                    if shared_side {
+                        0.0
+                    } else {
+                        card_h * SIDE_FOUNDATION_STEP
+                    },
+                );
                 for i in 0..8u8 {
                     // Completed suits stack adjacently from the top. Only
                     // the first (lowest-id) slot shows an empty placeholder
@@ -274,8 +288,8 @@ impl GameRules for Spider {
                         FOUND_FIRST + i,
                         PileKind::Foundation,
                         PileLayout::Stacked,
-                        0.0,
-                        top_row_origin_y - i as f64 * found_step,
+                        found_col,
+                        top_row_origin_y - offset - i as f64 * found_step,
                     );
                     if i > 0 {
                         slot = slot.with_hidden_empty_slot();
@@ -287,7 +301,7 @@ impl GameRules for Spider {
                     STOCK,
                     PileKind::Stock,
                     PileLayout::Stacked,
-                    11.0,
+                    stock_col,
                     top_row_origin_y,
                 ));
                 // 10 cascades spanning the full height in the center
@@ -298,7 +312,11 @@ impl GameRules for Spider {
                             CASCADE_FIRST + i,
                             PileKind::Tableau,
                             PileLayout::FannedDown,
-                            (1 + i) as f64,
+                            if shared_side {
+                                f64::from(i)
+                            } else {
+                                f64::from(i) + 1.0
+                            },
                             top_row_origin_y,
                         )
                         .with_fan_scale(fan_scale)

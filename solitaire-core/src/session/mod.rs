@@ -171,6 +171,19 @@ impl<R: GameRules> GameSession<R> {
         self.undo.push_user(m);
     }
 
+    /// Mom's shuffle bypasses gap legality. Its swaps are one player action.
+    pub fn apply_shuffle(&mut self, swaps: Vec<(u8, u8)>) {
+        for (index, (from, to)) in swaps.into_iter().enumerate() {
+            let m = Move::swap(from, to);
+            apply_move(&mut self.piles, &m);
+            if index == 0 {
+                self.undo.push_shuffle(m);
+            } else {
+                self.undo.push_auto(m);
+            }
+        }
+    }
+
     /// Pop the most recent USER move (and any auto follow-ups stacked
     /// after it) and revert in reverse order. Returns `false` if the
     /// undo stack is empty.

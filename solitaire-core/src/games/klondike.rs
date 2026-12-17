@@ -163,6 +163,10 @@ impl GameRules for Klondike {
                 card_h,
             )
         };
+        // Clamp the side-column draw-three fan to the space below the waste.
+        let room = (rect.height - fit.row_pitch - card_h).max(0.0);
+        let waste_step =
+            (card_h * 0.27).min(room / f64::from(self.draw_count.saturating_sub(1).max(1)));
         let mut out = Vec::with_capacity(13);
         match arrangement {
             super::BoardArrangement::TopRow => {
@@ -229,7 +233,7 @@ impl GameRules for Klondike {
                     top_row_origin_y - fit.row_pitch,
                 );
                 if self.draw_count > 1 {
-                    waste = waste.with_waste_fan_dy(self.draw_count, -card_h * 0.27);
+                    waste = waste.with_waste_fan_dy(self.draw_count, -waste_step);
                 }
                 out.push(waste);
                 // Right two columns: foundations in a 2x2 grid, top
@@ -277,7 +281,7 @@ impl GameRules for Klondike {
                     top_row_origin_y - fit.row_pitch,
                 );
                 if self.draw_count > 1 {
-                    waste = waste.with_waste_fan_dy(self.draw_count, -card_h * 0.27);
+                    waste = waste.with_waste_fan_dy(self.draw_count, -waste_step);
                 }
                 out.push(waste);
                 // Right column (col 8): all 4 foundations stacked with

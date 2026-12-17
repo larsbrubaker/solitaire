@@ -110,10 +110,6 @@ pub struct AppModel {
     /// the next click to land on a King — that King will be swapped
     /// into the gap. `None` means no king-pickup is in progress.
     pub moms_waiting_king_at: Option<crate::piles::PileId>,
-    /// Mom's Solitaire shuffle counter for the active deal. Matches
-    /// `m_NumShuffles` in the C# original; surfaced on screen so the
-    /// player can see how many shuffles the solve cost.
-    pub moms_shuffles: u32,
     /// Spider-only: most recent hint produced by the Hint button.
     /// `None` when no hint is active. Cleared on every move/undo and
     /// when the active game changes.
@@ -184,7 +180,6 @@ impl AppModel {
             play_deal_dialog_open: false,
             hud_hamburger_open: false,
             moms_waiting_king_at: None,
-            moms_shuffles: 0,
             spider_hint: None,
             spider_hint_seq: 0,
             show_performance_window: Rc::new(Cell::new(s.perf_window.visible)),
@@ -423,11 +418,9 @@ impl AppModel {
         self.screen = Screen::Game;
         self.win_reported = false;
         self.confirm = None;
-        // Any Mom's-specific UI state is per-game; reset so a new
-        // Klondike doesn't inherit a stale "waiting for king" or
-        // shuffle count.
+        // Dismiss transient controls and selections from the previous deal.
         self.moms_waiting_king_at = None;
-        self.moms_shuffles = 0;
+        self.hud_hamburger_open = false;
         self.spider_hint = None;
     }
 
@@ -455,6 +448,18 @@ impl AppModel {
         };
         self.win_reported = true;
         crate::platform::report_game_won(kind.slug());
+    }
+
+    /// Keep the board, win banner and pending input in sync for every Undo entry point.
+    pub fn undo(&mut self) {
+        self.moms_waiting_king_at = None;
+        self.clear_spider_hint();
+        self.hud_hamburger_open = false;
+        if let Some(session) = self.session.as_mut() {
+            if session.try_undo() && !session.is_won() {
+                self.screen = Screen::Game;
+            }
+        }
     }
 
     /// Restart the current deal — same kind, same seed, fresh shuffle.
@@ -597,7 +602,7 @@ impl AppModel {
         self.screen = Screen::Title;
         self.confirm = None;
         self.moms_waiting_king_at = None;
-        self.moms_shuffles = 0;
+        self.hud_hamburger_open = false;
         self.spider_hint = None;
     }
 

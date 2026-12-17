@@ -51,12 +51,14 @@ just "Solitaire."
 
 - **7 tableau columns**, dealt 1, 2, 3, 4, 5, 6, 7 cards. Only the
   topmost card of each column is face-up.
-- **4 foundations** (top-right) — empty at start.
-- **Stock** (top-left) — the remaining 24 cards, face-down.
+- **4 foundations** — empty at start.
+- **Stock** — the remaining 24 cards, face-down.
 - **Waste** — sits next to the stock; cards drawn from the stock land
   here face-up.
 
 ## How to play
+
+Tap a card to move it automatically or drag it to choose a destination.
 
 - **Tableau → tableau**: drop one or more cards onto another tableau
   column if the receiving top card is **one rank higher** and **the
@@ -89,12 +91,14 @@ all cards are visible from the start.
 
 - **8 cascade columns**, dealt left-to-right with 7, 7, 7, 7, 6, 6, 6,
   6 cards. All cards face-up.
-- **4 free cells** (top-left) — temporary parking spots, each holds
+- **4 free cells** — temporary parking spots, each holds
   one card.
-- **4 foundations** (top-right) — empty at start, build Ace → King by
+- **4 foundations** — empty at start, build Ace → King by
   suit.
 
 ## How to play
+
+Tap a card to move it automatically or drag it to choose a destination.
 
 - **Cascade → cascade**: drop a card onto another cascade if the
   receiving top is **one rank higher** and **opposite colour**.
@@ -116,8 +120,8 @@ All 52 cards on the foundations, Ace → King by suit.
 const SPIDER_RULES: &str = r#"
 # Spider
 
-Two decks, four suits, more cards than tableau width — a long,
-patient game where you build complete K → A runs.
+Build complete K → A runs with two decks. Choose one, two or four
+suits in Options.
 
 ## Layout
 
@@ -129,11 +133,13 @@ patient game where you build complete K → A runs.
 
 ## How to play
 
+Tap a card to move it automatically or drag it to choose a destination.
+
 - **Cascade → cascade**: drop one or more cards onto another cascade
   if the receiving top is **one rank higher** (suits don't matter
   for stacking, but only **same-suit** runs can be moved as a unit).
-- **Stock click**: deals one card face-up to each of the 10 cascades.
-  Requires no cascade is empty.
+- **Tap the stock** to deal one card face-up to each of the 10
+  cascades. You can deal even when a cascade is empty.
 - **Complete-run auto-foundation**: a run of 13 same-suit cards
   K-to-A in a cascade automatically moves to a foundation slot.
 
@@ -147,40 +153,28 @@ const MOMS_RULES: &str = r#"
 
 Mom's Solitaire is a Montana / Gaps variant. There's no stock, no
 waste, no foundations — just every card laid out face-up on a
-**13 × 4 grid**, with the four Aces serving as moveable gaps. Cards
-play to the **right**, building same-suit runs from King down to 2.
+grid, with the four Aces serving as movable gaps.
 
 ## Layout
 
-- **13 columns × 4 rows = 52 cells**, one card per cell, all face-up.
-- The four Aces are the **gaps**. They aren't movable — they're the
-  empty space you slide cards into.
+Build four same-suit runs from King down to 2. On wide screens,
+read each run **left to right**. On tall screens, read each run
+**top to bottom**. Rotating the screen preserves your deal.
 
 ## How to play
 
-Mom's is **click-only** — there's no dragging. Click on a gap and
-the game finds the card that fits and swaps it in.
+Tap a card to move it automatically or drag it to choose a destination.
 
-- **A gap in column 1..12:** click it; the game looks at the card
-  immediately to the **left** of the gap and pulls in that left
-  neighbour's **same-suit, one-rank-lower partner** from wherever
-  it currently sits. (Left neighbour 6♥ → 5♥ jumps in. Left
-  neighbour 5♣ → 4♣. And so on.)
-- **A gap in column 0** (the leftmost): only a **King** can fill it,
-  and you pick which suit. Click the col-0 gap to **arm** it (the
-  game waits), then click any **King** anywhere on the board — that
-  King swaps in and its suit fixes the row's target colour.
-- **An Ace can't be the source of a move.** It's not a card you
-  pick up; it's the gap you fill.
-- **Stuck gaps:** if the card to the left of a gap is a 2 or
-  another Ace, no card fits — that gap is dead until adjacent moves
-  free it.
+- **Tap a gap** to bring in the card one rank below the preceding
+  card in the same suit. For example, a gap after 6♥ takes 5♥.
+- **At the start of a run**, tap the gap, then tap any King.
+- **After a 2 or another gap**, no card fits. Try another gap.
+- **Shuffle** rearranges cards that are out of order. Undo reverses
+  the whole shuffle and restores the previous shuffle count.
 
 ## Win condition
 
-Each row's columns 0..11 form a **same-suit K → 2 run** (column 12
-ends up holding that row's Ace). All four rows in this state means
-the deck is sorted — you've won.
+Complete all four same-suit runs with a gap at the end of each.
 
 ## A note on the name
 

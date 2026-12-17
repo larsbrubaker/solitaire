@@ -217,11 +217,10 @@ fn tall_rect_keeps_top_row_layout() {
     let rules = FreeCell::new();
     let slots = rules.pile_layout(Rect::new(0.0, 0.0, 390.0, 800.0));
     let eq = |a: f64, b: f64| (a - b).abs() < 1e-6;
-    // Pin the historical top-row layout: width-bound cards of
-    // (390 - 7*10) / 8 = 40 wide, aspect 1.4 → 56 tall.
-    let card_w = 40.0;
+    // Portrait boards use four-pixel gutters to maximize card width.
+    let card_w = (390.0 - 7.0 * 4.0) / 8.0;
     let card_h = card_w * crate::games::CARD_ASPECT;
-    let col_pitch = card_w + 10.0;
+    let col_pitch = card_w + 4.0;
     assert!(eq(slots[CELL_FIRST as usize].card_h, card_h));
     // Cells in columns 0..=3, foundations in columns 4..=7, all in
     // the top row; cascades one row-pitch below at column 0.

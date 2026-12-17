@@ -76,11 +76,18 @@ impl PileSet {
     /// Spider K→A run onto a foundation, an Ace onto a Klondike
     /// foundation, a card into an occupied-topmost FreeCell cell, …).
     pub fn hit_test(&self, x: f64, y: f64) -> Option<HitResult> {
+        // Invisible empty sockets are still drop targets in unused space,
+        // but must never steal a press from a visible card underneath.
+        let mut hidden = None;
         for p in self.piles.iter().rev() {
             if let Some(hit) = p.hit_test(x, y) {
-                return Some(hit);
+                if !p.show_empty_slot && p.is_empty() {
+                    hidden.get_or_insert(hit);
+                } else {
+                    return Some(hit);
+                }
             }
         }
-        None
+        hidden
     }
 }

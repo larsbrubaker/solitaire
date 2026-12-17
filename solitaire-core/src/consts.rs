@@ -7,3 +7,6 @@
 /// card size). Cards scaled larger or smaller render with the same
 /// proportional radius.
 pub const CARD_CORNER_R: f64 = 8.0;
+
+/// Below this logical width use the large-index deck and matching fan spacing.
+pub const COMPACT_CARD_WIDTH: f64 = 62.0;

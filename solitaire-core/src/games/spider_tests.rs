@@ -753,11 +753,10 @@ fn tall_rect_keeps_top_row_layout() {
     let rules = Spider::four_suit();
     let slots = rules.pile_layout(Rect::new(0.0, 0.0, 390.0, 800.0));
     let eq = |a: f64, b: f64| (a - b).abs() < 1e-6;
-    // Pin the historical top-row layout: width-bound cards of
-    // (390 - 9*10) / 10 = 30 wide, aspect 1.4 → 42 tall.
-    let card_w = 30.0;
+    // Portrait boards use four-pixel gutters to maximize card width.
+    let card_w = (390.0 - 9.0 * 4.0) / 10.0;
     let card_h = card_w * crate::games::CARD_ASPECT;
-    let col_pitch = card_w + 10.0;
+    let col_pitch = card_w + 4.0;
     assert!(eq(slots[STOCK as usize].card_h, card_h));
     // Foundations across columns 0..=7 in the top row; stock at
     // column 9 (column 8 is the visual gap); cascades one row-pitch

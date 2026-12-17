@@ -124,14 +124,11 @@ impl AppModel {
         // (which requires the destination to be an Ace gap matching
         // its left neighbour). Use the unchecked path; the swaps
         // still land on the undo stack.
-        for (a, b) in swaps {
-            session.apply_forced(crate::session::Move::swap(a, b));
-        }
+        session.apply_shuffle(swaps);
         // A shuffle can put the last misplaced cards right. No gap takes
         // a card on a finished board, so this is the only place that win
         // can be noticed.
         let won = session.is_won();
-        self.moms_shuffles += 1;
         self.moms_waiting_king_at = None;
         if won {
             self.mark_won();

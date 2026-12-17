@@ -323,12 +323,7 @@ fn spider_one_suit_item(model: &AppModel, suit: Suit, label: &str, action: &str)
 
 fn handle_action(model: &mut AppModel, action: &str) {
     match action {
-        "undo" => {
-            if let Some(s) = model.session.as_mut() {
-                s.try_undo();
-            }
-            model.clear_spider_hint();
-        }
+        "undo" => model.undo(),
         "hint" => model.show_hint(),
         "shuffle" => {
             model.try_moms_shuffle();

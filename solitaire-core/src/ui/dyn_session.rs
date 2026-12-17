@@ -21,6 +21,8 @@ pub trait DynGameSession {
     /// actions like Mom's Solitaire's Shuffle that intentionally fall
     /// outside the user-facing move grammar.
     fn apply_forced(&mut self, m: Move);
+    fn apply_shuffle(&mut self, swaps: Vec<(PileId, PileId)>);
+    fn shuffle_count(&self) -> u32;
     fn try_undo(&mut self) -> bool;
     fn legal_move(&self, m: &Move) -> bool;
     fn on_pile_click(&self, pile: PileId) -> Vec<Move>;
@@ -64,6 +66,12 @@ impl<R: GameRules> DynGameSession for GameSession<R> {
     }
     fn apply_forced(&mut self, m: Move) {
         GameSession::apply_forced(self, m);
+    }
+    fn apply_shuffle(&mut self, swaps: Vec<(PileId, PileId)>) {
+        GameSession::apply_shuffle(self, swaps);
+    }
+    fn shuffle_count(&self) -> u32 {
+        self.undo.shuffle_count()
     }
     fn try_undo(&mut self) -> bool {
         GameSession::try_undo(self)

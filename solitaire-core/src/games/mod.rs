@@ -57,6 +57,13 @@ impl GameKind {
 /// recognisable shape regardless of available pixels.
 pub const CARD_ASPECT: f64 = 7.0 / 5.0;
 
+/// Wide touch playfields can put the auxiliary piles beside the
+/// cascades. Use the playfield dimensions here so rotation and split
+/// screen both trigger a new fit without changing the dealt piles.
+pub(crate) fn wide_touch_board(rect: Rect) -> bool {
+    rect.width > rect.height && agg_gui::input_profile::touch_ui_active()
+}
+
 /// Shared board geometry computed by [`fit_cards`]. All values are in
 /// the same SCREEN Y-up coordinates as the `rect` passed in.
 #[derive(Clone, Copy, Debug)]
@@ -154,9 +161,24 @@ pub(crate) fn pick_board_fit(
     row_gap: f64,
     candidates: &[BoardCandidate],
 ) -> (CardFit, BoardArrangement, f64) {
+    // Leave more of a phone's width for the cards, especially Spider's
+    // ten columns. Keep the original gutters on wider playfields.
+    let wide = wide_touch_board(rect);
+    let col_gap = if wide {
+        4.0
+    } else {
+        col_gap.min(4.0 + (rect.width - 420.0).max(0.0) / 45.0)
+    };
     let mut best: Option<(CardFit, BoardArrangement, f64)> = None;
     for cand in candidates {
-        let fit = fit_cards(rect, cand.cols, col_gap, row_gap, cand.vert_budget);
+        // Side stacks need room for stock + waste or four staggered
+        // cells. Let the existing fan compression handle longer runs.
+        let budget = if wide && cand.arrangement == BoardArrangement::SideStacked {
+            2.4
+        } else {
+            cand.vert_budget
+        };
+        let fit = fit_cards(rect, cand.cols, col_gap, row_gap, budget);
         // Strictly-greater replacement keeps the earlier (already-seen)
         // candidate on ties — the tie-break preference.
         let better = match best {
@@ -164,7 +186,7 @@ pub(crate) fn pick_board_fit(
             None => true,
         };
         if better {
-            best = Some((fit, cand.arrangement, cand.vert_budget));
+            best = Some((fit, cand.arrangement, budget));
         }
     }
     best.expect("pick_board_fit needs at least one candidate")
@@ -217,7 +239,14 @@ pub(crate) fn tableau_fan_scale(
     }
     // Never stretch beyond 2.0, never compress below the default 1.0
     // (fan compression handles the other end of the range).
-    scale.clamp(1.0, 2.0)
+    // The large side-by-side index on compact faces needs a taller
+    // exposed strip. Deep piles still compress to the playfield edge.
+    let minimum = if fit.card_w < crate::consts::COMPACT_CARD_WIDTH {
+        1.85
+    } else {
+        1.0
+    };
+    scale.clamp(minimum, 2.0)
 }
 
 /// Upper bound for the stacked side-column step, as a fraction of

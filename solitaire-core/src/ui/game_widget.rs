@@ -142,10 +142,12 @@ impl GameWidget {
         let scale_unchanged = (dpr - self.atlas.render_scale).abs() < 0.02;
         let dims_unchanged = (card_w - self.atlas.card_w_logical).abs() < 0.5
             && (card_h - self.atlas.card_h_logical).abs() < 0.5;
-        if scale_unchanged && dims_unchanged {
+        let wide_touch = crate::games::wide_touch_board(playfield_rect(self.bounds));
+        if scale_unchanged && dims_unchanged && wide_touch == self.atlas.wide_touch {
             return;
         }
         self.atlas = CardSpriteAtlas::build(&self.font, card_w, card_h, dpr);
+        self.atlas.wide_touch = wide_touch;
     }
 }
 
@@ -313,8 +315,9 @@ impl Widget for GameWidget {
         if self.model.borrow().screen == Screen::Won {
             banners::paint_win_banner(ctx, &self.font, pf);
         }
-        if self.model.borrow().moms_waiting_king_at.is_some() {
-            banners::paint_moms_prompt(ctx, &self.font, pf, "Select a King for the empty slot");
+        if self.model.borrow().moms_waiting_king_at.is_some() && !crate::games::wide_touch_board(pf)
+        {
+            banners::paint_moms_prompt(ctx, &self.font, pf, "Tap a King to fill the gap");
         }
 
         // Transient status banner (e.g. "No moves" after a fruitless

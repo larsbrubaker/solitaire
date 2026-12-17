@@ -7,10 +7,8 @@
 //! `self.children` and the framework's hit-test + paint walk does
 //! the heavy lifting — the HUD itself just decides which subset
 //! to show for the active variant and positions them as a
-//! horizontal strip at the bottom of the viewport (just above
-//! the menu bar). When the strip's natural width exceeds the
-//! viewport, the buttons collapse to a right-edge hamburger that
-//! toggles a vertical popup column.
+//! strip across the top. Narrow windows put overflow actions in a
+//! dropdown, keeping Undo visible whenever there is space.
 
 use std::sync::Arc;
 
@@ -49,7 +47,7 @@ enum Action {
     /// Pseudo-action used in compact mode — clicking the
     /// hamburger toggles `model.hud_hamburger_open`. Doesn't
     /// appear in `actions_for()`; only `sync_children` may
-    /// inject it at index 0.
+    /// append it.
     Hamburger,
 }
 
@@ -62,7 +60,7 @@ impl Action {
             Action::Shuffle => "Shuffle",
             Action::Hint => "Hint",
             Action::Home => "Main Menu",
-            Action::Hamburger => "Menu",
+            Action::Hamburger => "More",
         }
     }
 
@@ -85,17 +83,12 @@ impl Action {
         let mut m = model.borrow_mut();
         match self {
             Action::Fullscreen => {
+                m.hud_hamburger_open = false;
                 drop(m);
                 crate::platform::request_toggle_fullscreen();
                 return;
             }
-            Action::Undo => {
-                if let Some(s) = m.session.as_mut() {
-                    s.try_undo();
-                }
-                m.clear_spider_hint();
-                m.hud_hamburger_open = false;
-            }
+            Action::Undo => m.undo(),
             Action::NewDeal => {
                 if let Some(kind) = m.kind {
                     m.request_new_deal(kind);
@@ -240,32 +233,10 @@ impl HudWidget {
         self.model.borrow().hud_hamburger_open
     }
 
-    /// Total horizontal width the per-variant action buttons want
-    /// when laid out side by side. Returns the sum of their
-    /// natural widths + the gaps between them. Used to decide
-    /// whether to switch to compact (hamburger) mode.
-    fn measure_action_strip(&mut self) -> f64 {
-        let mut total = 0.0;
-        let probe = Size::new(self.bounds.width, layout::hud_button_height());
-        let action_count = self.children.len().saturating_sub(1);
-        for child in self.children.iter_mut().take(action_count) {
-            let w = child.layout(probe).width;
-            total += w;
-        }
-        if action_count > 1 {
-            total += STD_BTN_GAP * (action_count as f64 - 1.0);
-        }
-        total
-    }
-
     fn chrome(&self) -> layout::ChromeLayout {
         layout::compute(Size::new(self.bounds.width, self.bounds.height))
     }
 
-    /// Position each button child for the active chrome mode.
-    /// Standard: horizontal strip; if too narrow, collapses to a
-    /// left-edge hamburger that toggles a vertical popup. Sidebar:
-    /// vertical column.
     fn layout_buttons(&mut self) {
         let chrome = self.chrome();
         let hud = chrome.hud_rect;
@@ -277,54 +248,54 @@ impl HudWidget {
         let ham = self.hamburger_idx();
         let popup_open = self.hamburger_open();
         let action_count = n.saturating_sub(1);
-        let strip_w = self.measure_action_strip();
-        let compact = strip_w + STD_BTN_GAP * 2.0 > hud.width;
-        if !compact {
-            // Wide enough: lay actions in a centered strip and
-            // stash the hamburger off-screen so it doesn't paint
-            // or accept clicks.
-            let probe = Size::new(hud.width, btn_h);
-            let widths: Vec<f64> = (0..action_count)
-                .map(|i| self.children[i].layout(probe).width)
-                .collect();
-            let total_w: f64 =
-                widths.iter().sum::<f64>() + STD_BTN_GAP * (action_count as f64 - 1.0);
-            let start_x = hud.x + (hud.width - total_w) / 2.0;
-            let y = hud.y + (hud.height - btn_h) / 2.0;
-            let mut x = start_x;
-            for (i, w) in widths.iter().enumerate() {
-                self.children[i].set_bounds(Rect::new(x, y, *w, btn_h));
-                x += *w + STD_BTN_GAP;
-            }
-            self.children[ham].set_bounds(Rect::new(-9999.0, -9999.0, 0.0, 0.0));
+        let counter_w = if self.actions.contains(&Action::Shuffle) {
+            128.0
         } else {
-            // Compact: hamburger at the right edge of the HUD;
-            // action buttons either off-screen (popup closed) or
-            // stacked vertically above the hamburger (popup open).
-            let probe = Size::new(hud.width, btn_h);
-            let ham_w = self.children[ham].layout(probe).width;
-            let ham_y = hud.y + (hud.height - btn_h) / 2.0;
-            let ham_x = hud.x + hud.width - ham_w - STD_BTN_GAP;
-            self.children[ham].set_bounds(Rect::new(ham_x, ham_y, ham_w, btn_h));
-            if popup_open {
-                let widths: Vec<f64> = (0..action_count)
-                    .map(|i| self.children[i].layout(probe).width)
-                    .collect();
-                let col_w = widths.iter().cloned().fold(0.0_f64, f64::max).max(ham_w);
-                let col_x = ham_x;
-                // Stack upward from above the HUD strip.
-                let bottom = hud.y + hud.height + STD_BTN_GAP;
-                for (i, _w) in widths.iter().enumerate() {
-                    let y = bottom + i as f64 * (btn_h + STD_BTN_GAP);
-                    self.children[i].set_bounds(Rect::new(col_x, y, col_w, btn_h));
-                }
+            0.0
+        };
+        let probe = Size::new(self.bounds.width, btn_h);
+        let widths: Vec<_> = self
+            .children
+            .iter_mut()
+            .map(|c| c.layout(probe).width)
+            .collect();
+        // Tighten only the gaps before sending actions to More. Keep
+        // the full button sizes, including the 44-point touch targets.
+        let buttons_w = widths[..action_count].iter().sum::<f64>();
+        let gap = ((hud.width - counter_w - buttons_w) / (action_count + 1) as f64)
+            .clamp(4.0, STD_BTN_GAP);
+        let strip_w = buttons_w + gap * (action_count - 1) as f64;
+        let y = hud.y + (hud.height - btn_h) / 2.0;
+        let hidden = Rect::new(-9999.0, -9999.0, 0.0, 0.0);
+        if strip_w + gap * 2.0 + counter_w <= hud.width {
+            self.model.borrow_mut().hud_hamburger_open = false;
+            let mut x = hud.x + counter_w + (hud.width - counter_w - strip_w) / 2.0;
+            for (child, &w) in self.children.iter_mut().zip(&widths).take(action_count) {
+                child.set_bounds(Rect::new(x, y, w, btn_h));
+                x += w + gap;
+            }
+            self.children[ham].set_bounds(hidden);
+            return;
+        }
+
+        let right = self.bounds.width - STD_BTN_GAP;
+        let ham_x = right - widths[ham];
+        self.children[ham].set_bounds(Rect::new(ham_x, y, widths[ham], btn_h));
+        let col_w = widths.iter().copied().fold(0.0, f64::max);
+        let mut top = hud.y;
+        // The strip sits at the top in Y-up coordinates. Grow down and
+        // align right so the longest label also stays on the screen.
+        for (i, child) in self.children.iter_mut().take(action_count).enumerate() {
+            let x = ham_x - STD_BTN_GAP - widths[i];
+            if self.actions[i] == Action::Undo && x >= hud.x + counter_w.min(110.0) {
+                child.set_bounds(Rect::new(x, y, widths[i], btn_h));
+            } else if popup_open {
+                top -= btn_h + 6.0;
+                child.set_bounds(Rect::new(right - col_w, top, col_w, btn_h));
             } else {
-                for child in self.children.iter_mut().take(action_count) {
-                    child.set_bounds(Rect::new(-9999.0, -9999.0, 0.0, 0.0));
-                }
+                child.set_bounds(hidden);
             }
         }
-        let _ = chrome.mode;
     }
 
     /// Position + paint the Mom's-Solitaire shuffle counter.
@@ -333,20 +304,35 @@ impl HudWidget {
         if !matches!(model.kind, Some(crate::games::GameKind::MomsSolitaire)) {
             return;
         }
-        let count = model.moms_shuffles;
-        drop(model);
+        let count = model.session.as_ref().map_or(0, |s| s.shuffle_count());
         let chrome = self.chrome();
         let hud = chrome.hud_rect;
-        let label = format!("Shuffles: {count}");
+        let label = if model.moms_waiting_king_at.is_some()
+            && crate::games::wide_touch_board(chrome.playfield_rect)
+        {
+            "Tap a King".to_string()
+        } else {
+            format!("Shuffles: {count}")
+        };
         ctx.set_fill_color(TXT);
         ctx.set_font(self.font.clone());
-        ctx.set_font_size(16.0);
+        let room = self
+            .children
+            .iter()
+            .map(|c| c.bounds())
+            .filter(|b| b.y >= hud.y)
+            .map(|b| b.x - hud.x)
+            .fold(hud.width, f64::min);
+        ctx.set_font_size(
+            16.0_f64
+                .min((room - 8.0) / (label.len() as f64 * 0.6))
+                .max(1.0),
+        );
         let Some(m) = ctx.measure_text(&label) else {
             return;
         };
         let baseline = hud.y + m.centered_baseline_y(hud.height);
-        ctx.fill_text(&label, hud.x + 18.0, baseline);
-        let _ = chrome.mode;
+        ctx.fill_text(&label, hud.x + 4.0, baseline);
     }
 }
 
@@ -389,31 +375,8 @@ impl Widget for HudWidget {
             && local_pos.x <= hud.x + hud.width
             && local_pos.y >= hud.y
             && local_pos.y <= hud.y + hud.height;
-        if in_strip {
-            return true;
-        }
-        // When the hamburger popup is open the action buttons
-        // float above the HUD strip — claim their rect too so
-        // the click reaches the popup button via the framework's
-        // hit-test descent.
-        if self.hamburger_open() {
-            // Union of all action-button bounds (the popup
-            // column).
-            let action_count = self.children.len().saturating_sub(1);
-            for child in self.children.iter().take(action_count) {
-                let b = child.bounds();
-                if b.width > 0.0
-                    && b.height > 0.0
-                    && local_pos.x >= b.x
-                    && local_pos.x <= b.x + b.width
-                    && local_pos.y >= b.y
-                    && local_pos.y <= b.y + b.height
-                {
-                    return true;
-                }
-            }
-        }
-        false
+        // Intercept taps behind the dropdown so dismissal cannot play a card.
+        in_strip || self.hamburger_open()
     }
 
     fn paint(&mut self, ctx: &mut dyn DrawCtx) {
@@ -422,18 +385,21 @@ impl Widget for HudWidget {
         // area read as ONE bar. Here we only paint HUD-local content
         // (the Mom's shuffle counter); the Button children paint
         // themselves through the framework's child walk afterwards.
+        if self.hamburger_open() {
+            ctx.begin_path();
+            ctx.rect(0.0, 0.0, self.bounds.width, self.chrome().hud_rect.y);
+            ctx.set_fill_color(Color::from_rgba8(0, 0, 0, 90));
+            ctx.fill();
+        }
         self.paint_moms_counter(ctx);
     }
 
-    fn on_event(&mut self, _event: &Event) -> EventResult {
-        if !self.is_visible() {
-            return EventResult::Ignored;
+    fn on_event(&mut self, event: &Event) -> EventResult {
+        if self.hamburger_open() && matches!(event, Event::MouseDown { .. }) {
+            self.model.borrow_mut().hud_hamburger_open = false;
+            agg_gui::animation::request_draw();
+            return EventResult::Consumed;
         }
-        // The Button children receive their own mouse events via
-        // the framework's hit-test descent. We don't need any
-        // local handling — let events fall through (Ignored) so
-        // the playfield below sees them when the click misses the
-        // HUD rect.
         EventResult::Ignored
     }
 
@@ -444,6 +410,11 @@ impl Widget for HudWidget {
         if !self.is_visible() {
             return EventResult::Ignored;
         }
+        if matches!(key, Key::Escape) && self.hamburger_open() {
+            self.model.borrow_mut().hud_hamburger_open = false;
+            agg_gui::animation::request_draw();
+            return EventResult::Consumed;
+        }
         let Key::Char(c) = key else {
             return EventResult::Ignored;
         };
@@ -451,21 +422,11 @@ impl Widget for HudWidget {
         let lower = c.to_ascii_lowercase();
         match lower {
             'u' if !modifiers.ctrl && !modifiers.alt && !modifiers.meta => {
-                let mut model = self.model.borrow_mut();
-                if let Some(s) = model.session.as_mut() {
-                    s.try_undo();
-                }
-                model.clear_spider_hint();
-                agg_gui::animation::request_draw();
+                Action::Undo.invoke(&self.model);
                 EventResult::Consumed
             }
-            'z' if modifiers.ctrl => {
-                let mut model = self.model.borrow_mut();
-                if let Some(s) = model.session.as_mut() {
-                    s.try_undo();
-                }
-                model.clear_spider_hint();
-                agg_gui::animation::request_draw();
+            'z' if (modifiers.ctrl || modifiers.meta) && !modifiers.shift && !modifiers.alt => {
+                Action::Undo.invoke(&self.model);
                 EventResult::Consumed
             }
             'h' if matches!(

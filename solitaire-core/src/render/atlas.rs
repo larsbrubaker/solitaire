@@ -45,6 +45,8 @@ pub struct CardSpriteAtlas {
     /// (`playfield_scale × device_scale`). Used by `GameWidget` to
     /// detect when a rebuild is required.
     pub render_scale: f64,
+    pub(crate) wide_touch: bool,
+    font: Arc<Font>,
     deck: RefCell<Option<DeckBitmap>>,
     faces: RefCell<HashMap<FaceKey, Arc<Vec<u8>>>>,
     back: RefCell<Option<Arc<Vec<u8>>>>,
@@ -54,10 +56,9 @@ impl CardSpriteAtlas {
     /// Create an empty sprite cache for exactly
     /// `card_w_logical * scale × card_h_logical * scale` physical
     /// pixels. The bundled CC0 SVG deck and individual card sprites are
-    /// built lazily on first paint; the `font` argument is unused today
-    /// but kept for API stability while we may layer procedural art on
-    /// top later.
-    pub fn build(_font: &Arc<Font>, card_w_logical: f64, card_h_logical: f64, scale: f64) -> Self {
+    /// built lazily on first paint. Small cards use the UI font for
+    /// oversized indices that stay readable on narrow boards.
+    pub fn build(font: &Arc<Font>, card_w_logical: f64, card_h_logical: f64, scale: f64) -> Self {
         let scale = scale.max(0.5);
         let px_w = (card_w_logical * scale).round().max(1.0) as u32;
         let px_h = (card_h_logical * scale).round().max(1.0) as u32;
@@ -68,6 +69,8 @@ impl CardSpriteAtlas {
             card_w_logical,
             card_h_logical,
             render_scale: scale,
+            wide_touch: false,
+            font: font.clone(),
             deck: RefCell::new(None),
             faces: RefCell::new(HashMap::new()),
             back: RefCell::new(None),
@@ -80,7 +83,14 @@ impl CardSpriteAtlas {
             return sprite;
         }
 
-        let sprite = Arc::new(self.with_deck(|deck| deck.extract_face(suit, rank)));
+        let sprite = Arc::new(if self.card_w_logical < crate::consts::COMPACT_CARD_WIDTH {
+            super::card_face::compact_face(&self.font, suit, rank, self.px_w, self.px_h, None)
+        } else if self.wide_touch {
+            let art = self.with_deck(|deck| deck.extract_face(suit, rank));
+            super::card_face::compact_face(&self.font, suit, rank, self.px_w, self.px_h, Some(&art))
+        } else {
+            self.with_deck(|deck| deck.extract_face(suit, rank))
+        });
         self.faces.borrow_mut().insert(key, sprite.clone());
         sprite
     }
