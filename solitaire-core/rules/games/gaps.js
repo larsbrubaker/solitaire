@@ -74,7 +74,7 @@ function plural(n, w)     { return n + ' ' + w + (n === 1 ? '' : 's'); }
 register({
   id: 'gaps', title: 'Gaps', eyebrow: 'Game 36 · Mom’s Solitaire the other way round',
   intro: 'All 52 cards face up in four rows of thirteen; the aces are taken out, leaving four gaps. A gap takes the card one higher, same suit, than the card on its left; a gap in the left column takes a two; nothing goes after a king. Click a gap or a card. When stuck, redeal: each row keeps its run from the two, and the rest are dealt again with one gap after each run.',
-  hint: 'Your rules file’s Gaps, the original of Mom’s Solitaire: rows run 2 up to K. Two redeals.',
+  hint: 'Gaps, the original of Mom’s Solitaire: rows run 2 up to K. Two redeals.',
   options: [suitsOption(4, 2, 1)],
   viewBox: [736, 340], layout: LAYOUT, newGame: newGaps, marks, click,
   buttons: [{ label: 'Redeal', run: redeal, enabled: isStuck, primary: true }],

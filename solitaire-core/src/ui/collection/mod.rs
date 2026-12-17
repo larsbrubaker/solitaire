@@ -192,3 +192,6 @@ impl Widget for Collection {
         EventResult::Ignored
     }
 }
+
+#[cfg(test)]
+mod tests;

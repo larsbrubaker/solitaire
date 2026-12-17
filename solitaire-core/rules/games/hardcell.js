@@ -37,5 +37,5 @@ register(standardGame({
   viewBox: [620, 720],
   idle: 'Build down in alternating colors; a build moves as far as empty cells and piles allow. Each cell holds one card.',
   intro: 'FreeCell with half the cards hidden: only the top four cards of each pile start face up, and closed cards turn over as they are uncovered. Four cells hold a card each; aces go up by themselves and foundations build up in suit. Builds move as in FreeCell, as far as single moves through empty cells and piles could carry them. An empty pile takes any free card or build.',
-  hint: 'Your rules file calls it a variation of FreeCell, so it moves like FreeCell. Uncovering the closed cards early matters most.'
+  hint: 'A variation of FreeCell, so it moves like FreeCell. Uncovering the closed cards early matters most.'
 }));

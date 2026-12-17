@@ -17,7 +17,7 @@ fn fill(c: &mut dyn DrawCtx, r: Rect, color: Color, radius: f64) {
 fn text(c: &mut dyn DrawCtx, r: Rect, label: &str, size: f64, color: Color) {
     c.set_font_size(size);
     if let Some(m) = c.measure_text(label) {
-        let k = ((r.width - 4.) / m.width.max(1.)).clamp(0.01, 1.);
+        let k = ((r.width - 12.) / m.width.max(1.)).clamp(0.01, 1.);
         c.set_font_size(size * k);
         c.set_fill_color(color);
         c.fill_text(
@@ -206,20 +206,40 @@ impl Panel<'_> {
             let step = w / n as f64;
             self.button(Rect::new(idx as f64 * step, y, step, bar), label, a);
         }
-        let footer = if h < 460. { 24. } else { 38. };
-        fill(self.c, Rect::new(0., 0., w, footer), BAR, 0.);
         let status = if b.message.is_empty() {
             &b.counts
         } else {
             &b.message
         };
-        text(
-            self.c,
-            Rect::new(4., 0., w - 8., footer),
-            &format!("{}    {}", b.title, status),
-            16.,
-            GOLD,
-        );
+        let status = format!("{}   {}", b.title, status);
+        let mut lines = vec![String::new()];
+        let size = if h < 460. { 13. } else { 16. };
+        self.c.set_font_size(size);
+        for word in status.split_whitespace() {
+            let last = lines.last_mut().unwrap();
+            let next = format!("{last} {word}");
+            if self
+                .c
+                .measure_text(&next)
+                .is_some_and(|m| m.width > w - 18.)
+            {
+                lines.push(word.to_string());
+            } else {
+                *last = next;
+            }
+        }
+        let line_h = size + 3.;
+        let footer = lines.len() as f64 * line_h + 6.;
+        fill(self.c, Rect::new(0., 0., w, footer), BAR, 0.);
+        for (i, line) in lines.iter().rev().enumerate() {
+            text(
+                self.c,
+                Rect::new(4., 3. + i as f64 * line_h, w - 8., line_h),
+                line.trim(),
+                size,
+                GOLD,
+            );
+        }
         (footer, h - bar - lower)
     }
 }

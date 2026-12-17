@@ -28,5 +28,5 @@ register(standardGame({
   viewBox: [560, 760],
   idle: 'Move any face-up card, with everything on it, onto the card one higher of the same suit.',
   intro: 'Yukon’s deal and moves, with building in suit instead of alternating colors: any face-up card moves with everything on it onto the next higher card of its suit. An empty pile takes a king and whatever is on it. No stock.',
-  hint: 'Your rules file says wins are rare. In suit, each card has only one place to go, so plan which suit to free first.'
+  hint: 'Wins are rare. In suit, each card has only one place to go, so plan which suit to free first.'
 }));

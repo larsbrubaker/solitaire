@@ -56,7 +56,7 @@ function idleWords(t)      { return faceDownLeft(t) ? 'Click any face-up card to
 register({
   id: 'yukon', title: 'Yukon', eyebrow: 'Game 9 · any face-up card moves',
   intro: 'Klondike’s piles with no stock: all 52 cards are dealt, the six right-hand piles with four extra cards face up. Build piles down in alternating colors. Any face-up card can move with every card on it, whether or not those cards are in order. An empty pile takes a king, with whatever is on it.',
-  hint: 'From your rules file: uncover the face-down cards as soon as you can, and do not empty a pile until you have a king to put there.',
+  hint: 'Uncover the face-down cards as soon as you can, and do not empty a pile until you have a king to put there.',
   viewBox: [560, 780], layout: LAYOUT, newGame: newYukon, opening: settle, marks, click,
   buttons: [{ label: 'All to foundations', run: oneUp, enabled: t => !!upMove(t), repeat: true, primary: true }],
   message, finished: isWon,
