@@ -71,7 +71,8 @@ mod tests {
         e.eval(include_str!("../../../rules/checks.js")).unwrap();
         let games: Vec<(String, String)> =
             serde_json::from_str(&e.call(r#"["list"]"#).unwrap()).unwrap();
-        assert!(!games.is_empty());
+        assert_eq!(games.len(), 55);
+        e.eval("if (Object.values(GAMES).reduce((n,d)=>n+variantsOf(d).length,0)!==67) throw Error('missing configuration')").unwrap();
         for (id, _) in games {
             let run = |msg: serde_json::Value| -> Board {
                 let s = e
@@ -81,6 +82,10 @@ mod tests {
             };
             let b = run(json!(["open", id, 43120]));
             assert!(!b.cards.is_empty(), "{id}");
+            assert_eq!(b.cards, run(json!(["code", b.seed])).cards, "{id}");
+            for &(_, _, _, rank, suit) in &b.cards {
+                assert!((-1..=13).contains(&rank) && suit < 4, "{id}");
+            }
             for i in 0..b.options.len() {
                 run(json!(["option", i]));
             }

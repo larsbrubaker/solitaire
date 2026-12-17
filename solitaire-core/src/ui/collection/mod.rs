@@ -17,6 +17,7 @@ use std::sync::Arc;
 const STORAGE: &str = "workbench-v1";
 #[derive(Clone)]
 enum Action {
+    Code(String),
     Home,
     List,
     Page(usize),
@@ -32,6 +33,7 @@ struct CollectionState {
     games: Vec<(String, String)>,
     board: Option<Board>,
     page: usize,
+    code: Option<String>,
     rules: bool,
     confirm: Option<Value>,
 }
@@ -50,6 +52,7 @@ impl CollectionState {
             games,
             board: None,
             page: 0,
+            code: None,
             rules: false,
             confirm: None,
         })
@@ -59,6 +62,10 @@ impl CollectionState {
         let board: Board = serde_json::from_str(&res).map_err(|e| e.to_string())?;
         if board.done || msg[0] == "option" {
             platform::storage_save(STORAGE, &self.engine.call(r#"["save"]"#)?);
+        }
+        if msg[0] == "code" {
+            self.rules = false;
+            self.code = None;
         }
         self.board = Some(board);
         self.confirm = None;
@@ -72,10 +79,11 @@ impl CollectionState {
                 self.rules = false;
                 self.confirm = None;
             }
+            Action::Code(s) => self.code = Some(s),
             Action::Rules => self.rules = true,
             Action::Page(i) => self.page = i,
             Action::Back => {
-                if self.confirm.take().is_none() {
+                if self.confirm.take().is_none() && self.code.take().is_none() {
                     self.rules = false;
                 }
             }

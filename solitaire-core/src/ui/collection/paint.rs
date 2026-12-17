@@ -101,15 +101,71 @@ impl Panel<'_> {
             );
         }
     }
+    fn keypad(&mut self, code: &str) {
+        let (w, h) = (self.w, self.h);
+        self.button(Rect::new(4., h - 46., 78., 44.), "Back", Action::Back);
+        text(
+            self.c,
+            Rect::new(84., h - 46., w - 168., 44.),
+            &format!("Deal  {code}"),
+            23.,
+            GOLD,
+        );
+        self.button(
+            Rect::new(w - 82., h - 46., 78., 44.),
+            "Delete",
+            Action::Code(code.chars().take(code.len().saturating_sub(1)).collect()),
+        );
+        let chars = if code.is_empty() {
+            "0123456789"
+        } else {
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+        };
+        let cols = if w >= 590. { 13 } else { 7 };
+        let rows = chars.len().div_ceil(cols);
+        let dx = (w / cols as f64).min(62.);
+        let dy = ((h - 104.) / rows as f64).min(55.);
+        for (i, ch) in chars.chars().enumerate() {
+            let r = Rect::new(
+                (w - cols as f64 * dx) / 2. + (i % cols) as f64 * dx,
+                h - 50. - (i / cols + 1) as f64 * dy,
+                dx,
+                dy,
+            );
+            self.button(
+                r,
+                &ch.to_string(),
+                if code.len() < 7 {
+                    Action::Code(format!("{code}{ch}"))
+                } else {
+                    Action::Ignore
+                },
+            );
+        }
+        self.button(
+            Rect::new((w - 210.) / 2., 4., 210., 44.),
+            "Play deal",
+            if code.is_empty() {
+                Action::Ignore
+            } else {
+                Action::Confirm(json!(["code", code]))
+            },
+        );
+    }
     fn rules(&mut self, b: &Board) {
         let (w, h) = (self.w, self.h);
         self.button(Rect::new(4., h - 44., 76., 42.), "Back", Action::Back);
         text(
             self.c,
-            Rect::new(84., h - 44., w - 90., 42.),
-            &format!("{}  #{}", b.title, b.seed),
+            Rect::new(84., h - 44., w - 202., 42.),
+            &b.title,
             22.,
             GOLD,
+        );
+        self.button(
+            Rect::new(w - 116., h - 44., 112., 42.),
+            &format!("Deal {}", b.seed),
+            Action::Code(String::new()),
         );
         let width = w.min(820.) - 20.;
         let x = (w - width) / 2.;
@@ -290,6 +346,9 @@ impl Collection {
             );
             return;
         }
+        if let Some(code) = &state.code {
+            return panel.keypad(code);
+        }
         if state.rules {
             return panel.rules(b);
         }
@@ -375,7 +434,9 @@ fn draw_table(c: &mut dyn DrawCtx, b: &Board, atlas: &CardSpriteAtlas, x: f64, y
             5. * s,
         );
         c.set_line_width((2. * s).max(1.5));
-        c.set_stroke_color(if class == "m-option" {
+        c.set_stroke_color(if class == "m-placed" {
+            Color::from_rgb8(164, 194, 173)
+        } else if class == "m-option" {
             Color::from_rgb8(80, 230, 255)
         } else {
             GOLD

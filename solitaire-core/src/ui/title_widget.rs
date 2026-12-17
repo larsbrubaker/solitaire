@@ -269,3 +269,29 @@ impl Widget for TitleWidget {
             .map(|(_, started)| *started + super::app_model::TOAST_LIFETIME)
     }
 }
+
+#[cfg(test)]
+#[test]
+fn more_games_round_trip() {
+    use agg_gui::{framebuffer::Framebuffer, GfxCtx, Modifiers};
+    for (w, h) in [(844, 390), (390, 844), (1024, 768)] {
+        let (mut app, model) = super::build_solitaire_app();
+        let size = Size::new(w as f64, h as f64);
+        let mut fb = Framebuffer::new(w, h);
+        let mut title = TitleWidget::new(model.clone(), super::load_default_font());
+        title.set_bounds(Rect::new(0., 0., size.width, size.height));
+        let (x, y, width, height) = title.button_rect(KINDS.len());
+        app.layout(size);
+        app.paint(&mut GfxCtx::new(&mut fb));
+        let mut tap = |x: f64, y: f64| {
+            app.on_mouse_down(x, size.height - y, MouseButton::Left, Modifiers::default());
+            app.on_mouse_up(x, size.height - y, MouseButton::Left, Modifiers::default());
+            app.layout(size);
+            app.paint(&mut GfxCtx::new(&mut fb));
+        };
+        tap(x + width / 2., y + height / 2.);
+        assert_eq!(model.borrow().screen, Screen::Collection);
+        tap(size.width * 0.12, 22.);
+        assert_eq!(model.borrow().screen, Screen::Title);
+    }
+}

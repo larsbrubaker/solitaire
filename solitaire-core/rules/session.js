@@ -33,7 +33,7 @@ function boardView() {
       rings.push([a,b,x,y,angle,m.cls || m]);
     }
   }
-  const labels = Array.from((d.labels ? d.labels(t) : '').matchAll(/<text[^>]* x="([^"]+)" y="([^"]+)"[^>]*>([^<]*)<\/text>/g),
+  const labels = d.scoreLabels ? d.scoreLabels(t) : Array.from((d.labels ? d.labels(t) : '').matchAll(/<text[^>]* x="([^"]+)" y="([^"]+)"[^>]*>([^<]*)<\/text>/g),
     m => [+m[1],+m[2],m[3],m[0].includes('anchor: start')]);
   const options = (d.options || []).map(o => o.label + ' ' + o.choices.find(c => c[1] === t.opts[o.id])[0]);
   const key = [d.id, ...Object.values(t.opts)].join('/');
@@ -62,6 +62,11 @@ function dispatch(payload) {
   } else {
     const {d,t,undo} = active;
     switch (op) {
+      case 'code': {
+        const seed = seedOf(arg);
+        if (seed !== null) startTable(d,seed,{...t.opts});
+        break;
+      }
       case 'new': startTable(d,arg ?? t.seed,{...t.opts}); break;
       case 'option': {
         const o = d.options[arg], i = o.choices.findIndex(c => c[1] === t.opts[o.id]);

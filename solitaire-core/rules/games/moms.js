@@ -70,7 +70,7 @@ function plural(n, w)     { return n + ' ' + w + (n === 1 ? '' : 's'); }
 // ---- What the shell needs ----
 register({
   id: 'moms', title: 'Mom’s Solitaire', eyebrow: 'Game 2 · a grid of one-card places',
-  intro: 'All 52 cards are dealt face up in four rows, then the aces come out, leaving four gaps. A gap takes the card one lower, same suit, than the card on its left; a gap in the left column takes any king. Click a gap or a card. Dashed gold marks gaps that can be filled; pale outlines mark cards already in their final place.',
+  intro: 'All 52 cards are dealt face up in four rows, then the aces come out, leaving four gaps. A gap takes the card one lower, same suit, than the card on its left; a gap in the left column takes any king. Click a gap or a card. Gold marks gaps that can be filled; pale outlines mark cards already in their final place.',
   hint: 'Goal: each row one suit, king down to 2. Her rule allowed three redeals. You may keep redealing, but only a game finished within three counts as a win. With fewer suits several cards can fit a gap, so you choose which; random play needed about as many redeals either way. Each variant keeps its own stats.',
   options: [suitsOption(4, 2, 1)],
   viewBox: [736, 340], layout: LAYOUT, newGame: newMoms, marks, click,

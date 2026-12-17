@@ -40,7 +40,7 @@ function movable(t)        { const m = {}; legalMoves(t, RULES).forEach(mv => m[
 
 // ---- Words ----
 function message(t)        { return isWon(t) ? 'One pile: all 52 cards stacked back up.' : t.sel ? 'Choose where it goes: one to the left, or three to the left.' : t.note || idleWords(t); }
-function idleWords(t)      { return isOver(t) ? `No moves left: ${piles(t)} piles.` : 'Dashed piles can move. Click one to move it onto the pile to its left, or three to its left, when their top cards match in suit or rank. The row closes up behind it.'; }
+function idleWords(t)      { return isOver(t) ? `No moves left: ${piles(t)} piles.` : 'Gold outlines show which piles can move. Click one to move it onto the pile to its left, or three to its left, when their top cards match in suit or rank. The row closes up behind it.'; }
 
 // ---- What the shell needs ----
 register({

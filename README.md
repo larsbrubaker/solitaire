@@ -14,16 +14,18 @@ If you find it useful, here are a few ways to help keep development going:
 
 > **▶︎ [Play it in your browser](https://larsbrubaker.github.io/solitaire/)**
 
-Four solitaire variants in Rust — rendered with [agg-gui](https://github.com/larsbrubaker/agg-gui), persisted to Supabase, runs natively (winit + wgpu) and in the browser (WebAssembly).
+Solitaire runs on desktop and in the browser with a shared Rust interface built on [agg-gui](https://github.com/larsbrubaker/agg-gui). Start with Klondike, FreeCell, Spider or Mom's Solitaire, or select **More Games** for Marlin Eller's Solitaire Workbench collection.
 
-The four games:
+## Marlin Eller's games
 
-- **Klondike** — classic 7-tableau / 4-foundation / 1-stock / 1-waste solitaire (1-card draw).
-- **FreeCell** — 8 cascades / 4 free cells / 4 foundations. No stock; multi-card moves gated by free-cell count.
-- **Spider** — 10 cascades / 8 foundations / 2 decks. Single-card moves accept any suit; multi-card requires a suited descending tail. Complete K→A suited runs auto-collapse to a foundation.
-- **Classic** — Microsoft-style Klondike variant ported from the [DualBrain VB.NET](https://github.com/DualBrain/Solitaire) original. 3-card draw.
+The collection includes 55 games and 67 rule configurations. It adds 51 distinct titles and keeps Marlin's versions of the four home-screen games separately selectable.
 
-The 3-game shell (Klondike, FreeCell, Spider) follows the [AvaloniaUI/Solitaire](https://github.com/AvaloniaUI/Solitaire) C# layout; **Classic** is a 4th option added on top.
+- Tap a card and its destination. Some games play a card immediately. **Rules** shows instructions, counts, and scoring for the current table.
+- Tap an option at the bottom of **Rules** to cycle variants. For Oh Hell, choose Canfield and switch Foundations to Start at aces.
+- To play the same deal as a friend, select the same game and options, then tap **Rules** and the deal number. Enter the case-sensitive code and choose **Play deal**.
+- **Games** leaves your table and undo history available until you close or reload the app. Statistics and variant preferences are saved locally, separately from the original games.
+
+The original Workbench rules and deal generator live in [solitaire-core/rules](solitaire-core/rules). The desktop build uses QuickJS and the web build uses a bundled JavaScript module. Both use the Rust card renderer, controls and input handling. Run `cargo test -p solitaire-core --lib collection` to exercise all configurations, including Marlin's card conservation, replay and undo checks.
 
 ## Quick start
 
