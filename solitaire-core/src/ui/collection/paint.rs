@@ -285,12 +285,17 @@ impl Panel<'_> {
             }
         }
         let line_h = size + 3.;
-        let footer = lines.len() as f64 * line_h + 6.;
+        let footer = lines.len().max(2) as f64 * line_h + 6.;
         fill(self.c, Rect::new(0., 0., w, footer), BAR, 0.);
         for (i, line) in lines.iter().rev().enumerate() {
             text(
                 self.c,
-                Rect::new(4., 3. + i as f64 * line_h, w - 8., line_h),
+                Rect::new(
+                    4.,
+                    (footer - lines.len() as f64 * line_h) / 2. + i as f64 * line_h,
+                    w - 8.,
+                    line_h,
+                ),
                 line.trim(),
                 size,
                 GOLD,
@@ -353,7 +358,8 @@ impl Collection {
             return panel.rules(b);
         }
         let (bottom, top) = panel.toolbar(b);
-        let [bw, bh] = b.size;
+        let bw = b.size[0];
+        let bh = table_height(b);
         let scale = (w / bw).min((top - bottom) / bh);
         if scale <= 0. {
             return;
@@ -443,4 +449,34 @@ fn draw_table(c: &mut dyn DrawCtx, b: &Board, atlas: &CardSpriteAtlas, x: f64, y
         });
         c.stroke();
     }
+}
+
+// The Workbench view boxes reserve room for very long runs. Keep every
+// exposed slot, card, highlight and label in bounds, growing in steps so
+// single-card moves usually leave the table and tap targets stationary.
+fn table_height(b: &Board) -> f64 {
+    let cards = b.cards.iter().map(|&(_, y, angle, ..)| {
+        let (sin, cos) = angle.to_radians().sin_cos();
+        y + 25. * sin.abs() + 35. * cos.abs()
+    });
+    let labels = b.labels.iter().map(|(_, y, ..)| y + 5.);
+    let bottom = cards.chain(labels).fold(0.0, f64::max);
+    let needed = ((bottom + 10.) / 48.).ceil() * 48.;
+    needed.max(288.).min(b.size[1])
+}
+
+#[test]
+fn reserve_room_for_growing_piles() {
+    let mut b = Board {
+        size: [560., 780.],
+        cards: vec![(40., 310., 0., 1, 0)],
+        ..Board::default()
+    };
+    assert_eq!(table_height(&b), 384.);
+    b.cards.push((40., 334., 0., 2, 1));
+    assert_eq!(table_height(&b), 384.);
+    b.labels.push((50., 460., "Stock".into(), false));
+    assert_eq!(table_height(&b), 480.);
+    b.cards.push((40., 735., 0., 3, 1));
+    assert_eq!(table_height(&b), 780.);
 }
