@@ -1,4 +1,4 @@
-//! Title screen — four buttons (Klondike, FreeCell, Spider, Mom's
+//! Title screen — collection and four buttons (Klondike, FreeCell, Spider, Mom's
 //! Solitaire) + the toast for transient status messages.
 //!
 //! Visible only while `model.screen == Screen::Title`. Lays out the
@@ -71,7 +71,7 @@ impl TitleWidget {
     }
 
     fn block_height(&self) -> f64 {
-        let rows = (KINDS.len() / self.columns()) as f64;
+        let rows = (KINDS.len() + 1).div_ceil(self.columns()) as f64;
         rows * BTN_H + (rows - 1.0) * BTN_GAP_Y + TITLE_BUTTONS_GAP + TITLE_FONT_SIZE
     }
 
@@ -100,15 +100,23 @@ impl TitleWidget {
                 + BTN_H
                 + (idx / cols) as f64 * (BTN_H + BTN_GAP_Y))
                 * s;
-        (x, y, BTN_W * s, BTN_H * s)
+        if idx == KINDS.len() {
+            ((self.bounds.width - width) / 2., y, width, BTN_H * s)
+        } else {
+            (x, y, BTN_W * s, BTN_H * s)
+        }
     }
 
     fn click_at(&mut self, x: f64, y: f64) -> bool {
-        for (i, kind) in KINDS.iter().enumerate() {
+        for i in 0..=KINDS.len() {
             let (bx, by, bw, bh) = self.button_rect(i);
             if x >= bx && x <= bx + bw && y >= by && y <= by + bh {
                 let mut m = self.model.borrow_mut();
-                m.start_game(*kind);
+                if let Some(kind) = KINDS.get(i) {
+                    m.start_game(*kind);
+                } else {
+                    m.screen = Screen::Collection;
+                }
                 return true;
             }
         }
@@ -132,7 +140,7 @@ impl TitleWidget {
         ctx.fill_text(label, x, y);
     }
 
-    fn paint_button(&self, ctx: &mut dyn DrawCtx, idx: usize, kind: GameKind, enabled: bool) {
+    fn paint_button(&self, ctx: &mut dyn DrawCtx, idx: usize, label: &str, enabled: bool) {
         let (x, y, w, h) = self.button_rect(idx);
         let bg = if !enabled {
             BTN_BG_DISABLED
@@ -154,7 +162,7 @@ impl TitleWidget {
         ctx.set_fill_color(BTN_TEXT);
         ctx.set_font(self.font.clone());
         ctx.set_font_size(28.0 * self.fit_scale());
-        let label = kind.display_name();
+
         let Some(m) = ctx.measure_text(label) else {
             return;
         };
@@ -206,8 +214,9 @@ impl Widget for TitleWidget {
         self.model.borrow_mut().tick_toast();
         self.paint_title(ctx);
         for (i, kind) in KINDS.iter().enumerate() {
-            self.paint_button(ctx, i, *kind, true);
+            self.paint_button(ctx, i, kind.display_name(), true);
         }
+        self.paint_button(ctx, KINDS.len(), "More Games", true);
         self.paint_toast(ctx);
     }
 
@@ -229,7 +238,7 @@ impl Widget for TitleWidget {
             }
             Event::MouseMove { pos } => {
                 let mut new_hover = None;
-                for (i, _) in KINDS.iter().enumerate() {
+                for i in 0..=KINDS.len() {
                     let (bx, by, bw, bh) = self.button_rect(i);
                     if pos.x >= bx && pos.x <= bx + bw && pos.y >= by && pos.y <= by + bh {
                         new_hover = Some(i);

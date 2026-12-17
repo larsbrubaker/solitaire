@@ -32,6 +32,7 @@ mod tests;
 pub enum Screen {
     #[default]
     Title,
+    Collection,
     Game,
     Won,
 }

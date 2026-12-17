@@ -13,6 +13,7 @@ use agg_gui::{App, PerformanceView};
 pub mod animation;
 pub mod app_model;
 pub mod app_root;
+mod collection;
 pub mod confirm_dialog;
 pub mod dyn_session;
 pub mod game_widget;
@@ -157,6 +158,10 @@ pub fn build_solitaire_app_with(overlays: Vec<Box<dyn agg_gui::Widget>>) -> (App
         .add(Box::new(title))
         .add(Box::new(hud))
         .add(Box::new(menu))
+        .add(Box::new(collection::Collection::new(
+            model.clone(),
+            font.clone(),
+        )))
         .add(Box::new(perf_window))
         .add(Box::new(seed_gen_window))
         .add(Box::new(help))
