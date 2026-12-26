@@ -5588,15 +5588,3 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
-
-[[patch.unused]]
-name = "manifold-rust"
-version = "0.19.8"
-
-[[patch.unused]]
-name = "ni-installer"
-version = "0.2.0"
-
-[[patch.unused]]
-name = "ni-payload"
-version = "0.1.0"
