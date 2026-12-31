@@ -7,8 +7,10 @@ wired and how to regenerate the bundled seed lists.
 
 | Variant | Seed source | Validation | Bundle file |
 | --- | --- | --- | --- |
-| **FreeCell** | Microsoft Jim Horne LCG, game numbers 1..32 000 | Don Woods' 1994 sweep — all 32 000 solved except #11982 | (none — algorithm reproduces Microsoft's deal directly) |
-| **Spider** | Our `StdRng::seed_from_u64`, validated offline against the 4-suit deck | [Solvitaire](https://github.com/thecharlieblake/Solvitaire) DFS solver, GPL-2.0 | `solitaire-core/assets/spider_winnable_seeds.bin` |
+| **FreeCell** | Microsoft Jim Horne LCG, game numbers 1..1 000 000 | Published results — all solved except eight, #11982 among them | (none — algorithm reproduces Microsoft's deal directly) |
+| **Spider, 1 suit** | Our `StdRng::seed_from_u64`, random seeds | `games/spider_solver.rs`, every solution replayed as a game | `solitaire-core/assets/spider_1suit_winnable_seeds.bin` (1,000) |
+| **Spider, 2 suits** | same | same | `solitaire-core/assets/spider_2suit_winnable_seeds.bin` (1,000) |
+| **Spider, 4 suits** | same | same | `solitaire-core/assets/spider_4suit_winnable_seeds.bin` (1,000) |
 | **Klondike, draw 1** | Our `StdRng::seed_from_u64`, seeds 0..255 | `games/klondike_solver.rs`, through the Debug window | `solitaire-core/assets/klondike_winnable_seeds.bin` (150) |
 | **Klondike, draw 3** | Our `StdRng::seed_from_u64`, random seeds | `games/klondike_solver.rs`, every solution replayed as a game | `solitaire-core/assets/klondike_draw3_winnable_seeds.bin` (955) |
 | **Mom's Solitaire** | n/a — every deal is winnable by the shuffle mechanic | n/a | n/a |
@@ -25,26 +27,50 @@ changes, the existing bundled seeds stop matching what the engine
 actually deals, and the lists need regenerating. Run `cargo test
 deal_stability` after any change to a deal function.
 
-## Regenerating the Spider list
+## Making a list
 
-1. Install Solvitaire (the published reference is the Docker image
-   from the JAIR paper — see `github.com/thecharlieblake/Solvitaire`).
-2. Walk seeds `N = 0, 1, 2, …` in Rust:
-   ```
-   let session = GameSession::new(Spider::four_suit(), N);
-   let board_repr = spider_pile_set_to_solvitaire_board(&session.piles);
-   ```
-   Solvitaire reads a board layout on stdin in its own text format
-   (`solitaire --type spider --solvability` with the board piped in).
-3. For each seed whose board solves under a wall-clock budget, append
-   `N.to_le_bytes()` (8 bytes) to `spider_winnable_seeds.bin`.
-4. Re-run `cargo test` — the deal-stability test and the winnable
-   loader checks should both pass.
+The tests in
+[`games/spider_seed_tests.rs`](../solitaire-core/src/games/spider_seed_tests.rs)
+and
+[`games/klondike_seed_tests.rs`](../solitaire-core/src/games/klondike_seed_tests.rs)
+make the lists. They try random seeds from a fixed starting point. A seed
+is kept only if the solver finds a win and those moves, played through
+`GameSession` with its rules checking each one, win the game.
 
-The runtime picker [`games::winnable_seeds::pick_spider_winnable`]
-draws uniformly from whatever is in the bundle. The bundle ships
-empty; the picker falls through to the wallclock seed in that case,
-so the toggle is effectively a no-op until the list is populated.
+They use one thread and stop after ten minutes per list; run them again to
+go on from there. The budget per deal is a number of boards or moves, not
+a time, so every machine makes the same list. How far they got is in
+`target/<list>_progress.txt`. To start over, delete that and the `.bin`
+file, then `touch` the `.bin` file so that the crate builds.
+
+## The Spider lists
+
+There is one list per suit count, as each deals other cards for the same
+seed. A 1-suit deal is the same whichever suit the player chose, so one
+list serves all four. `pick_spider_winnable` takes the suit count.
+Changing it with "Winnable deals only" on deals a new game; with it off,
+the same seed is dealt again.
+
+```
+cargo test --release -p solitaire-core make_spider -- --ignored --nocapture
+```
+
+| Suits | Deals tried | Won | Time |
+| --- | --- | --- | --- |
+| 1 | 1,000 | 1,000 (100 %) | 50 s |
+| 2 | 1,008 | 1,000 (99 %) | 69 s |
+| 4 | 1,268 | 1,000 (79 %) | 8 min 21 s |
+
+The solver looks for wins only, so the other deals are not proven
+unwinnable. [The spec](../solitaire-core/src/games/SPEC_SPIDER_SOLVER.md)
+tells how it works. As in this game's rules, its lines may deal from the
+stock while a column is empty, which some Spider games forbid.
+
+To prove every shipped seed again:
+
+```
+cargo test --release -p solitaire-core every_shipped_spider -- --ignored --nocapture --test-threads=1
+```
 
 ## The Klondike lists
 
@@ -56,23 +82,13 @@ on deals a new game; with it off, the same cards are dealt again.
 
 ### Draw 3
 
-[`games/klondike_seed_tests.rs`](../solitaire-core/src/games/klondike_seed_tests.rs)
-makes the list. It tries random seeds from a fixed starting point. A seed
-is kept only if the solver finds a win and those moves, played through
-`GameSession` with its rules checking each one, win the game.
-
 ```
-rm solitaire-core/assets/klondike_draw3_winnable_seeds.bin target/klondike_draw3_progress.txt
-touch solitaire-core/assets/klondike_draw3_winnable_seeds.bin
 cargo test --release -p solitaire-core make_klondike -- --ignored --nocapture
 ```
 
-It uses one thread and stops after ten minutes; run the last command
-again to go on. The budget per deal is a number of moves, not a time, so
-every machine makes the same list. The shipped list
-took about 15 minutes: 1,713 deals tried, 955 (56 %) won.
-The rest are not proven unwinnable: the solver gave up on them, or found
-no win without taking cards back off the foundations.
+The shipped list took about 15 minutes: 1,713 deals tried, 955 (56 %)
+won. The rest are not proven unwinnable: the solver gave up on them, or
+found no win without taking cards back off the foundations.
 
 To prove every shipped seed again:
 
@@ -99,10 +115,7 @@ the raw `u64` seed (visible via `GameSession::seed()`).
 
 `solitaire-core::games::ms_freecell::deal_columns(n)` reproduces the
 exact deal Jim Horne's Windows FreeCell produces for game number
-`n`. The toggle picks an `n ∈ [1, 32_000] \ {11982}` and stores it
+`n`. The toggle picks an `n` in 1..1 000 000 that isn't one of the
+eight known unwinnable games and stores it
 in the session's `seed` field as a `u64`, so the player can recall
 the same Microsoft game later by typing the same number.
-
-Microsoft Solitaire Collection later extended the range to
-1..1 000 000 with the same algorithm; we cap at 32 000 because
-that's where comprehensive third-party winnability data ends.

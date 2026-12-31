@@ -56,14 +56,14 @@ pub struct UserSettings {
     pub spider_suit_count: u8,
     pub spider_one_suit: Suit,
     /// When true, Spider new-deal picks a seed from the bundled list
-    /// of solver-verified winnable deals instead of a random seed.
+    /// of deals a solver has won, one list per suit count.
     /// Default `true` — winnable-only is the welcoming choice; players
     /// who want hard mode can flip it off in Options.
     #[serde(default = "default_true")]
     pub spider_winnable_only: bool,
     /// When true, FreeCell new-deal reproduces a Microsoft FreeCell
-    /// game number drawn from the original 32,000-deal pool
-    /// (skipping the known-unwinnable #11982). Default `true`.
+    /// game number (1..1,000,000, skipping the eight known
+    /// unwinnable ones). Default `true`.
     #[serde(default = "default_true")]
     pub freecell_winnable_only: bool,
     /// When true, Klondike new-deal picks a seed from the bundled

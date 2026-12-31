@@ -22,13 +22,9 @@
 //! and stock steps must be reworked to stay inside the legal-inverse
 //! subset.
 //!
-//! Why this exists: the clean-room forward solver
-//! (`spider_solver.rs`) handles 1-suit easily and 2-suit at long
-//! budget, but cannot resolve 4-suit Spider in usable wall time
-//! (see `quick_resolve_four_suit_100_seeds` — 5/5 timeouts at
-//! 60 s / 50 M nodes). Reverse-shuffle is the published fallback
-//! technique for shipping guaranteed-winnable deals when forward
-//! search is too expensive.
+//! Why this exists: it was written when `spider_solver.rs` could not
+//! solve 4-suit Spider in usable time. It can now, and the winnable
+//! lists come from there; nothing uses this module.
 //!
 //! Trade-off (documented in the Sokoban backward-generation
 //! literature, IJCAI 2019): generated deals are biased toward

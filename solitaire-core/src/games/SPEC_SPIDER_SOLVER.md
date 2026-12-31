@@ -14,6 +14,34 @@ Solvitaire source tree.
 
 ---
 
+## 0. What ships now
+
+The depth-first solver specified below was built and measured. It could
+not solve 4-suit deals in usable time: 0 of 5 at 60 seconds and 50
+million nodes each. Proving that a deal can't be won needs an exhaustive
+search, but the winnable lists only need wins, so `spider_solver.rs` is
+now a best-first search that finds them. Sections 1 and 3 to 11 are kept
+as history. Section 2's sorted columns (as a key that ignores their
+order) and rules P1, P3 and P4 of section 3 still apply.
+
+- The board is a flat array of byte-sized cards (`compact.rs`).
+- Between two stock deals, the search always expands the board with the
+  best score, up to a fixed number of boards.
+- It then deals the next row onto the best few hundred of all the boards
+  it saw, and goes on from those.
+- The score counts cards face down, same-suit joins, other joins, empty
+  columns, columns without cards face down, and suits put away. Its
+  weights came from random changes, kept when they won more of a fixed
+  set of deals. Joins between different suits turned out to be worth less
+  than nothing.
+- A deal that isn't won is tried again with more boards, then with other
+  weights.
+- Every win is replayed through `GameSession`, so an error in the solver
+  can't put a deal on a list.
+
+Measured on 100 random deals each: 1 suit 100, 2 suits 98, 4 suits 83
+won, at 0.04 to 0.25 seconds per deal and about 90 MB.
+
 ## 1. Architecture: DFS + transposition table + canonical hash
 
 **Paper § 5.1** — exhaustive depth-first backtracking, trailing instead

@@ -95,8 +95,8 @@ pub struct AppModel {
     /// When true, Spider new-deal picks a seed from the bundled
     /// solver-verified winnable list instead of a random seed.
     pub spider_winnable_only: bool,
-    /// When true, FreeCell new-deal pulls from the Microsoft
-    /// 32,000-deal pool (skipping the known-unwinnable #11982).
+    /// When true, FreeCell new-deal pulls from Microsoft's
+    /// 1,000,000 numbered deals, without the eight unwinnable ones.
     pub freecell_winnable_only: bool,
     /// When true, Klondike new-deal picks a seed from the bundled
     /// solver-verified winnable list instead of a random seed.
@@ -287,14 +287,14 @@ impl AppModel {
         let seed = fresh_seed();
         let resolved = match kind {
             GameKind::Spider if self.spider_winnable_only => {
-                crate::games::winnable_seeds::pick_spider_winnable(seed)
+                crate::games::winnable_seeds::pick_spider_winnable(self.spider_suit_count, seed)
             }
             GameKind::Klondike if self.klondike_winnable_only => {
                 crate::games::winnable_seeds::pick_klondike_winnable(self.klondike_draw_count, seed)
             }
             GameKind::FreeCell if self.freecell_winnable_only => {
                 // Microsoft FreeCell numbering: encode the game
-                // number (1..32_000, skipping #11982) as the seed so
+                // number (1..1_000_000) as the seed so
                 // Restart re-deals the same game.
                 let n = crate::games::winnable_seeds::pick_ms_freecell_winnable(seed);
                 n as u64
@@ -328,11 +328,7 @@ impl AppModel {
             ConfirmAction::NewDeal(kind) => self.start_game(kind),
             ConfirmAction::MainMenu => self.back_to_title(),
             ConfirmAction::ApplyKlondikeDrawCount(n) => self.apply_klondike_draw_count(n),
-            ConfirmAction::ApplySpiderSuitCount(n) => {
-                self.spider_suit_count = n;
-                self.save_settings();
-                self.restart_current_deal();
-            }
+            ConfirmAction::ApplySpiderSuitCount(n) => self.apply_spider_suit_count(n),
             ConfirmAction::ApplySpiderWinnableOnly(on) => {
                 self.spider_winnable_only = on;
                 self.save_settings();
@@ -419,7 +415,7 @@ impl AppModel {
             )),
             GameKind::FreeCell => {
                 // When the winnable-only toggle is on, `start_game`
-                // hands us a Microsoft game number (1..32_000) cast
+                // hands us a Microsoft game number (1..1_000_000) cast
                 // into a u64. Build the FreeCell rules with that
                 // number so the deal reproduces Jim Horne's classic
                 // layout. Restart-with-same-seed then re-deals the
@@ -555,17 +551,24 @@ impl AppModel {
             self.confirm = Some(ConfirmAction::ApplySpiderSuitCount(n));
             return;
         }
+        self.apply_spider_suit_count(n);
+    }
+
+    /// As [`Self::apply_klondike_draw_count`]: each suit count has its own
+    /// winnable list.
+    fn apply_spider_suit_count(&mut self, n: u8) {
         self.spider_suit_count = n;
         self.save_settings();
-        if active {
+        if self.kind != Some(GameKind::Spider) {
+            return;
+        }
+        if self.spider_winnable_only {
+            self.start_game(GameKind::Spider);
+        } else {
             self.restart_current_deal();
         }
     }
 
-    /// Apply a new active suit for 1-suit Spider. Only re-deals when
-    /// the active variant is Spider in 1-suit mode (any other state
-    /// just persists the setting for the next deal). Confirms first
-    /// when the visible Spider game has moves.
     /// Toggle "Winnable deals only" for Spider. Same confirm-on-
     /// progress flow as the other Spider settings: a fresh deal
     /// re-draws immediately from the new pool, mid-game flips queue
@@ -620,6 +623,8 @@ impl AppModel {
         }
     }
 
+    /// Choose the suit for 1-suit Spider. It doesn't change the deal, so a
+    /// 1-suit game goes on in the new suit; otherwise it waits for one.
     pub fn set_spider_one_suit(&mut self, suit: Suit) {
         if self.spider_one_suit == suit {
             return;

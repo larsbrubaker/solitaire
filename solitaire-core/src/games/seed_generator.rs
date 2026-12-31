@@ -46,16 +46,8 @@ pub const TARGET_SEED_COUNT: u64 = 8_000;
 /// off the front). Keeps the mutex payload bounded.
 const LOG_CAPACITY: usize = 200;
 
-/// Per-seed solver budgets. Spider 4-suit is the slowest patience
-/// variant in published research (Solvitaire's JAIR paper notes
-/// Spider as the only game its solver reports with wider-than-0.1 %
-/// confidence intervals) so it gets a much bigger budget than
-/// Klondike. Node caps stop a single pathological deal from
-/// stalling the whole sweep.
-#[cfg(not(target_arch = "wasm32"))]
-const SPIDER_PER_SEED_DURATION: std::time::Duration = std::time::Duration::from_secs(120);
-#[cfg(not(target_arch = "wasm32"))]
-const SPIDER_PER_SEED_MAX_NODES: u64 = 50_000_000;
+/// Klondike's budget per seed; the Spider solver brings its own. The node
+/// cap stops a single pathological deal from stalling the whole sweep.
 #[cfg(not(target_arch = "wasm32"))]
 const KLONDIKE_PER_SEED_DURATION: std::time::Duration = std::time::Duration::from_secs(30);
 #[cfg(not(target_arch = "wasm32"))]
@@ -227,7 +219,7 @@ fn existing_seeds(path: &PathBuf) -> std::collections::HashSet<u64> {
 #[cfg(not(target_arch = "wasm32"))]
 fn run(status: Arc<Mutex<SeedGenStatus>>, variant: Variant) {
     let (file_name, label) = match variant {
-        Variant::Spider => ("spider_winnable_seeds.bin", "spider"),
+        Variant::Spider => ("spider_4suit_winnable_seeds.bin", "spider"),
         Variant::Klondike => ("klondike_winnable_seeds.bin", "klondike"),
     };
     let path = assets_path(file_name);
@@ -251,6 +243,7 @@ fn run(status: Arc<Mutex<SeedGenStatus>>, variant: Variant) {
         .open(&path)
         .expect("open seed file");
 
+    let mut spider_search = spider_solver::Search::default();
     loop {
         // Stop check + target check.
         let (running, won_count) = {
@@ -282,11 +275,10 @@ fn run(status: Arc<Mutex<SeedGenStatus>>, variant: Variant) {
         let result: SolveOutcome = match variant {
             Variant::Spider => {
                 let session = GameSession::new(Spider::four_suit(), seed);
-                let budget = spider_solver::SolverBudget::from_duration(
-                    SPIDER_PER_SEED_DURATION,
-                    SPIDER_PER_SEED_MAX_NODES,
-                );
-                spider_solver::solve(&session.piles, budget).into()
+                match spider_search.solve(&session.piles) {
+                    Some(_) => SolveOutcome::Won,
+                    None => SolveOutcome::Timeout,
+                }
             }
             Variant::Klondike => {
                 let session = GameSession::new(Klondike::with_draw_count(1), seed);
@@ -361,16 +353,5 @@ fn solve_klondike(
         klondike_solver::SolveResult::Won => SolveOutcome::Won,
         klondike_solver::SolveResult::Exhausted => SolveOutcome::Exhausted,
         klondike_solver::SolveResult::Timeout => SolveOutcome::Timeout,
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl From<spider_solver::SolveResult> for SolveOutcome {
-    fn from(r: spider_solver::SolveResult) -> Self {
-        match r {
-            spider_solver::SolveResult::Won => SolveOutcome::Won,
-            spider_solver::SolveResult::Exhausted => SolveOutcome::Exhausted,
-            spider_solver::SolveResult::Timeout => SolveOutcome::Timeout,
-        }
     }
 }

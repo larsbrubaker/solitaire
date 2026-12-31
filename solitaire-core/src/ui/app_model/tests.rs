@@ -591,6 +591,55 @@ fn a_new_draw_count_deals_from_its_own_winnable_list() {
     }
 }
 
+/// The same for Spider's suit count, also when picking a suit for 1-suit
+/// Spider from the menu changes it.
+#[test]
+fn a_new_suit_count_deals_from_its_own_winnable_list() {
+    use crate::games::winnable_seeds::spider_seeds;
+    let _guard = install_test_storage();
+    for winnable_only in [true, false] {
+        for has_moves in [false, true] {
+            let mut model = AppModel::new();
+            model.spider_winnable_only = winnable_only;
+            model.spider_suit_count = 1;
+            for (action, suit_count) in [
+                ("spider-2-suit", 2),
+                ("spider-4-suit", 4),
+                ("spider-suit-hearts", 1),
+            ] {
+                model.start_game(GameKind::Spider);
+                let session = model.session.as_mut().unwrap();
+                let seed = session.seed();
+                if has_moves {
+                    let deal = session.on_pile_click(8);
+                    assert!(session.try_apply_batch(deal));
+                }
+                crate::ui::menu_widget::handle_action(&mut model, action);
+                assert_eq!(model.confirm.is_some(), has_moves);
+                if has_moves {
+                    assert_eq!(model.session.as_ref().unwrap().seed(), seed);
+                    model.confirm_pending_action();
+                }
+                assert_eq!(model.spider_suit_count, suit_count);
+                let session = model.session.as_ref().unwrap();
+                assert!(!session.has_moves());
+                if winnable_only {
+                    assert!(spider_seeds(suit_count).contains(&session.seed()));
+                } else {
+                    assert_eq!(session.seed(), seed, "the same shuffle again");
+                }
+                let top = session.piles().get(9).top().unwrap().suit;
+                assert!(suit_count > 1 || top == Suit::Hearts);
+            }
+            // Another suit is no other deal.
+            let seed = model.session.as_ref().unwrap().seed();
+            crate::ui::menu_widget::handle_action(&mut model, "spider-suit-clubs");
+            assert_eq!(model.confirm, None);
+            assert_eq!(model.session.as_ref().unwrap().seed(), seed);
+        }
+    }
+}
+
 /// The clock fallback behind `fresh_seed` never repeats within a run
 /// either, even when asked faster than the clock ticks.
 #[test]

@@ -3,12 +3,11 @@
 //! "Winnable deals only" turned on for a given variant.
 //!
 //! - FreeCell uses Microsoft's classic Jim Horne deal numbering
-//!   (1..32_000 verified except #11982). No solver run is needed —
-//!   the historical Microsoft set is the authoritative source.
+//!   (1..1_000_000 except eight known unwinnable ones). No solver
+//!   run is needed — the published results are the source.
 //! - Spider + Klondike use `.bin` files of little-endian `u64`s
 //!   found by our own solvers (see `docs/winnable-seeds.md`). Klondike
-//!   has a list per draw count. The Spider file is still empty; the
-//!   picker falls through to the random seed it was given in that case.
+//!   has a list per draw count, Spider one per suit count.
 
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -33,16 +32,31 @@ pub const MS_FREECELL_UNWINNABLE: u32 = 11_982;
 pub const MS_FREECELL_MAX: u32 = 1_000_000;
 
 /// Raw little-endian `u64`s, eight bytes per seed.
-const SPIDER_SEEDS_BIN: &[u8] = include_bytes!("../../assets/spider_winnable_seeds.bin");
+const SPIDER_1SUIT_SEEDS_BIN: &[u8] =
+    include_bytes!("../../assets/spider_1suit_winnable_seeds.bin");
+const SPIDER_2SUIT_SEEDS_BIN: &[u8] =
+    include_bytes!("../../assets/spider_2suit_winnable_seeds.bin");
+const SPIDER_4SUIT_SEEDS_BIN: &[u8] =
+    include_bytes!("../../assets/spider_4suit_winnable_seeds.bin");
 /// Klondike deals that can be won drawing one card at a time.
 const KLONDIKE_SEEDS_BIN: &[u8] = include_bytes!("../../assets/klondike_winnable_seeds.bin");
-/// Klondike deals that can be won drawing three. A deal on the other list may not
-/// be: a draw of three reaches fewer cards.
+/// Klondike deals that can be won drawing three. A deal on the other
+/// list may not be: a draw of three reaches fewer cards.
 const KLONDIKE_DRAW3_SEEDS_BIN: &[u8] =
     include_bytes!("../../assets/klondike_draw3_winnable_seeds.bin");
 
-pub fn spider_seeds() -> Vec<u64> {
-    decode_seeds(SPIDER_SEEDS_BIN)
+pub fn spider_seeds(suit_count: u8) -> Vec<u64> {
+    decode_seeds(spider_bin(suit_count))
+}
+
+/// As in `Spider`, any other count plays with four suits. One suit is the
+/// same deal whichever suit it is.
+fn spider_bin(suit_count: u8) -> &'static [u8] {
+    match suit_count {
+        1 => SPIDER_1SUIT_SEEDS_BIN,
+        2 => SPIDER_2SUIT_SEEDS_BIN,
+        _ => SPIDER_4SUIT_SEEDS_BIN,
+    }
 }
 
 pub fn klondike_seeds(draw_count: u8) -> Vec<u64> {
@@ -66,12 +80,9 @@ pub(super) fn decode_seeds(bytes: &[u8]) -> Vec<u64> {
         .collect()
 }
 
-/// Pick a Spider seed at random from the bundled list.
-/// Falls back to the seed it was given when the list is empty so the
-/// feature can ship with an unpopulated file (the offline pipeline
-/// can grow it without blocking the rest of the integration).
-pub fn pick_spider_winnable(fallback_seed: u64) -> u64 {
-    pick_from(SPIDER_SEEDS_BIN, fallback_seed)
+/// Pick a Spider seed that can be won with this suit count.
+pub fn pick_spider_winnable(suit_count: u8, fallback_seed: u64) -> u64 {
+    pick_from(spider_bin(suit_count), fallback_seed)
 }
 
 /// Pick a Klondike seed that can be won with this draw count.
@@ -116,15 +127,19 @@ mod tests {
     fn bundled_seed_lists_are_well_formed() {
         // Every entry must be a full eight bytes; partial trailing
         // bytes would mean a corrupt build artifact.
-        assert_eq!(SPIDER_SEEDS_BIN.len() % 8, 0);
-        for draw_count in [1, 3] {
-            assert_eq!(klondike_bin(draw_count).len() % 8, 0);
-            let seeds = klondike_seeds(draw_count);
-            assert!(seeds.len() >= 100, "draw {draw_count}: {}", seeds.len());
+        for (name, bytes, at_least) in [
+            ("Klondike, draw 1", klondike_bin(1), 100),
+            ("Klondike, draw 3", klondike_bin(3), 500),
+            ("Spider, 1 suit", spider_bin(1), 900),
+            ("Spider, 2 suits", spider_bin(2), 500),
+            ("Spider, 4 suits", spider_bin(4), 500),
+        ] {
+            assert_eq!(bytes.len() % 8, 0, "{name}");
+            let seeds = decode_seeds(bytes);
+            assert!(seeds.len() >= at_least, "{name}: {}", seeds.len());
             let unique: std::collections::HashSet<_> = seeds.iter().collect();
-            assert_eq!(unique.len(), seeds.len(), "draw {draw_count}: no repeats");
+            assert_eq!(unique.len(), seeds.len(), "{name}: no repeats");
         }
-        assert!(klondike_seeds(3).len() >= 500);
     }
 
     #[test]
@@ -138,13 +153,13 @@ mod tests {
     }
 
     #[test]
-    fn picker_returns_a_listed_seed_when_list_nonempty() {
-        let seeds = spider_seeds();
-        if seeds.is_empty() {
-            return; // CI sanity: skip when the list hasn't been populated yet.
+    fn spider_picker_uses_the_list_for_the_suit_count() {
+        for suit_count in [1, 2, 4] {
+            let seeds = spider_seeds(suit_count);
+            for trial in 0..200 {
+                assert!(seeds.contains(&pick_spider_winnable(suit_count, trial)));
+            }
         }
-        let picked = pick_spider_winnable(12345);
-        assert!(seeds.contains(&picked));
     }
 
     #[test]

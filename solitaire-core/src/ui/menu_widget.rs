@@ -344,7 +344,7 @@ fn spider_one_suit_item(model: &AppModel, suit: Suit, label: &str, action: &str)
         .into()
 }
 
-fn handle_action(model: &mut AppModel, action: &str) {
+pub(super) fn handle_action(model: &mut AppModel, action: &str) {
     match action {
         "undo" => model.undo(),
         "hint" => model.show_hint(),

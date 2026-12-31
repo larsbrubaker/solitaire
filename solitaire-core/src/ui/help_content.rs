@@ -252,9 +252,9 @@ patience compendiums long before Microsoft's **Windows ME** and
 workers. Its name is usually traced to its eight foundations: four
 pairs of legs.
 
-The 1-suit and 2-suit difficulties are common simplifications;
-this app currently plays the **4-suit** version (the hardest), where
-suit matters for assembling K → A runs onto the foundations.
+The original game uses all **four suits** and is hard to win. The
+1-suit and 2-suit games are common, easier versions; choose between
+the three in **Options**.
 "#,
     SHARED_CREDITS
 );
@@ -300,20 +300,21 @@ variant from the title screen; the menu bar's **Game** and
 
 ## Winnable deals only
 
-Every variant ships with an Options-menu toggle **Winnable deals
-only**, on by default. With the toggle on:
+**Klondike**, **FreeCell** and **Spider** have an Options-menu toggle
+**Winnable deals only**, on by default. With the toggle on:
 
 - **FreeCell** uses Microsoft's classic Jim Horne game numbers
   (1..1,000,000), drawing the canonical deal for each. Eight of
   the million — including the famous #11982 — are unwinnable and
   filtered out. Players who know a favourite Microsoft FreeCell
   game number can replay the exact deal they remember.
-- **Spider** and **Klondike** draw from bundled lists of seeds
-  whose deals have been verified by a depth-first solver. Each
-  active deal shows its identifier in the HUD next to a small ✓
-  glyph; trade deal numbers with friends to compare strategies on
-  the same board. Klondike has a list for each draw count, so
-  changing the draw count deals a new game.
+- **Spider** and **Klondike** draw from bundled lists of deals
+  that a solver has won. There is a list for each draw count and
+  each number of suits, so changing those deals a new game.
+
+The **Game** menu shows the number of the current deal. To play the
+same cards, a friend enters it under **Play Deal Number…** with the
+same options.
 
 Turning the toggle off opens the random pool — every shuffle is
 possible, including the genuinely unwinnable ones.

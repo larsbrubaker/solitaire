@@ -25,6 +25,10 @@ mod deal_stability_tests;
 mod hint_following_tests;
 #[cfg(test)]
 mod klondike_seed_tests;
+#[cfg(test)]
+mod seed_lists;
+#[cfg(test)]
+mod spider_seed_tests;
 
 use agg_gui::geometry::Rect;
 use rand::rngs::StdRng;

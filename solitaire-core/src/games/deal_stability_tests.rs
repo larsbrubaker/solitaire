@@ -84,6 +84,6 @@ fn spider_four_suit_seed_7_deal_is_stable() {
         deal_hash(&s.piles),
         14_465_209_736_344_745_356,
         "Spider 4-suit seed=7 deal hash drifted; regenerate the \
-         bundled spider_winnable_seeds.bin before shipping."
+         bundled spider_*_winnable_seeds.bin before shipping."
     );
 }
