@@ -12,9 +12,9 @@ license = "MIT"
 repository = "https://github.com/larsbrubaker/solitaire"
 
 [workspace.dependencies]
-agg-gui = "0.9.0"
-agg-gui-wgpu = { version = "0.11.0", default-features = false }
-agg-gui-shell = "0.11.0"
+agg-gui = "0.11.2"
+agg-gui-wgpu = { version = "0.13.0", default-features = false }
+agg-gui-shell = "0.13.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 web-time = "1"
@@ -27,13 +27,15 @@ web-time = "1"
 # agg-gui's crates path-depend on their own siblings, ../agg-rust and
 # ../tess2-rust, so those checkouts sit beside it too.
 # The version requirements above must match the patched checkout (agg-gui
-# 0.9.x, agg-gui-wgpu and agg-gui-shell 0.11.x) — a mismatched requirement
+# 0.11.x, agg-gui-wgpu and agg-gui-shell 0.13.x) — a mismatched requirement
 # makes a [patch] entry silently inert.
 # ---------------------------------------------------------------------------
 [patch.crates-io]
 agg-gui = { path = "../agg-gui/agg-gui" }
 agg-gui-wgpu = { path = "../agg-gui/agg-gui-wgpu" }
 agg-gui-shell = { path = "../agg-gui/agg-gui-shell" }
+# 0.4.0 is the version on agg-gui 0.11. Drop this line once it is on crates.io.
+crash-report = { git = "https://github.com/larsbrubaker/crash-report-rust", rev = "4f129902876805a369be5f8f7fbfc613f25c55ee" }
 
 # ---------------------------------------------------------------------------
 # Optimize dependencies in debug builds. The agg-rust software rasterizer is
