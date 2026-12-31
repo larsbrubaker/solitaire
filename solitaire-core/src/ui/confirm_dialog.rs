@@ -13,19 +13,19 @@ use agg_gui::widgets::{Label, LabelAlign};
 use super::app_model::{CollectionDeal, ConfirmAction, SharedModel};
 
 const SCRIM: Color = Color::from_rgba8(0x00, 0x00, 0x00, 0x90);
-const PANEL_BG: Color = Color::from_rgb8(0x1a, 0x2c, 0x20);
+const PANEL_BG: Color = crate::ui::theme::PINE;
 const PANEL_BORDER: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0x55);
-const TITLE_TEXT: Color = Color::from_rgb8(0xff, 0xd7, 0x00);
+const TITLE_TEXT: Color = crate::ui::theme::GOLD;
 const BODY_TEXT: Color = Color::from_rgb8(0xff, 0xff, 0xff);
-const BTN_BG: Color = Color::from_rgb8(0x1f, 0x4d, 0x2e);
-const BTN_BG_HOVER: Color = Color::from_rgb8(0x29, 0x68, 0x3e);
+const BTN_BG: Color = crate::ui::theme::CONTROL;
+const BTN_BG_HOVER: Color = crate::ui::theme::HOVER;
 const BTN_BORDER: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0x80);
 
 const PANEL_W: f64 = 430.0;
 const PANEL_H: f64 = 210.0;
 const PAD: f64 = 22.0;
 const BTN_W: f64 = 130.0;
-const BTN_H: f64 = 38.0;
+const BTN_H: f64 = 44.0;
 const BTN_GAP: f64 = 16.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,14 +79,15 @@ impl ConfirmDialog {
 
     fn button_rect(&self, button: Button) -> Option<(f64, f64, f64, f64)> {
         let (px, py, pw, _) = self.panel_rect()?;
-        let total = BTN_W * 2.0 + BTN_GAP;
+        let width = BTN_W.min((pw - 2. * PAD - BTN_GAP) / 2.);
+        let total = width * 2.0 + BTN_GAP;
         let y = py + PAD;
         let cancel_x = px + (pw - total) / 2.0;
         let x = match button {
             Button::Cancel => cancel_x,
-            Button::Confirm => cancel_x + BTN_W + BTN_GAP,
+            Button::Confirm => cancel_x + width + BTN_GAP,
         };
-        Some((x, y, BTN_W, BTN_H))
+        Some((x, y, width, BTN_H))
     }
 
     fn body_rect(&self) -> Option<(f64, f64, f64, f64)> {
@@ -112,7 +113,8 @@ impl ConfirmDialog {
             }
             ConfirmAction::Collection(CollectionDeal::Restart) => "Restart",
             ConfirmAction::Collection(CollectionDeal::Code(_)) => "Play Deal",
-            ConfirmAction::MainMenu => "Main Menu",
+            ConfirmAction::Restart => "Restart",
+            ConfirmAction::DealNumber(..) => "Play deal",
             ConfirmAction::ApplyKlondikeDrawCount(_)
             | ConfirmAction::ApplySpiderSuitCount(_)
             | ConfirmAction::ApplySpiderWinnableOnly(_)
@@ -133,8 +135,9 @@ impl ConfirmDialog {
             ConfirmAction::Collection(CollectionDeal::Code(_)) => {
                 "This will abandon the current game and play the deal you entered."
             }
-            ConfirmAction::MainMenu => {
-                "This will abandon the current game and return to the main menu."
+            ConfirmAction::Restart => "Restart this deal? Your moves will be lost.",
+            ConfirmAction::DealNumber(..) => {
+                "Play the selected deal? Your current moves will be lost."
             }
             ConfirmAction::ApplyKlondikeDrawCount(_)
             | ConfirmAction::ApplySpiderSuitCount(_)

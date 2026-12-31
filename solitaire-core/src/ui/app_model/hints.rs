@@ -19,14 +19,20 @@ pub(super) struct Hinters {
 }
 
 impl AppModel {
-    /// Work out a hint for the board and show it: the HUD's Hint button,
-    /// the 'h' hotkey and the Game menu's "Hint" all come here. Klondike,
-    /// Spider and FreeCell have hints; on Mom's Solitaire and on a board
-    /// already won this does nothing.
-    ///
-    /// The hint goes in `spider_hint` whatever the game. Only one game is
-    /// ever on the table, and the code that draws it doesn't care which.
+    /// Open the rules for the table in play.
+    pub fn show_rules(&mut self) {
+        self.help = if self.collection_board().is_some() {
+            Some(HelpKind::Collection)
+        } else {
+            self.kind.map(HelpKind::Rules)
+        };
+    }
+    /// Only invoked by the player through Hint or its shortcut.
     pub fn show_hint(&mut self) {
+        if self.collection_board().is_some() {
+            self.send_collection(Command::Hint);
+            return;
+        }
         let Some(session) = self.session.as_ref().filter(|s| !s.is_won()) else {
             return;
         };
@@ -38,12 +44,73 @@ impl AppModel {
                 self.hinters.klondike.hint(&rules, piles)
             }
             Some(GameKind::FreeCell) => self.hinters.freecell.hint(piles),
-            Some(GameKind::MomsSolitaire) | None => return,
+            Some(GameKind::MomsSolitaire) => {
+                use crate::games::moms::{resolve_click, ClickResolution};
+                let swap = piles.iter().find_map(|p| {
+                    match resolve_click(piles, p.id, self.moms_waiting_king_at) {
+                        ClickResolution::ApplySwap(m) => Some(m),
+                        ClickResolution::StartWaitingForKing(gap) => {
+                            piles
+                                .iter()
+                                .find_map(|k| match resolve_click(piles, k.id, Some(gap)) {
+                                    ClickResolution::ApplySwap(m) => Some(m),
+                                    _ => None,
+                                })
+                        }
+                        _ => None,
+                    }
+                });
+                if let Some(m) = swap {
+                    Advice::Do(Hint::Move {
+                        from: m.from,
+                        to: m.to,
+                        take: 1,
+                        start_idx: 0,
+                    })
+                } else {
+                    self.show_toast("Try Shuffle to rearrange the remaining cards");
+                    return;
+                }
+            }
+            None => return,
+        };
+        self.toast = None;
+        let explanation = match advice {
+            Advice::Do(Hint::Move {
+                from,
+                start_idx,
+                to,
+                ..
+            }) => {
+                let source = piles.get(from);
+                let dest = piles.get(to);
+                let message = if self.kind == Some(GameKind::MomsSolitaire) {
+                    "Fill the marked gap with the matching card"
+                } else if start_idx > 0 && !source.cards[start_idx - 1].face_up {
+                    "Uncover a face-down card"
+                } else if dest.kind == crate::piles::PileKind::Foundation {
+                    "Build up the foundation"
+                } else if dest.kind == crate::piles::PileKind::Cell {
+                    if start_idx == 0 {
+                        "Free up the column"
+                    } else {
+                        "Park this card to reach the one underneath"
+                    }
+                } else if self.kind == Some(GameKind::Spider) {
+                    "Build a descending run"
+                } else if dest.is_empty() {
+                    "Move to the empty column"
+                } else {
+                    "Build down in alternating colors"
+                };
+                Some(message)
+            }
+            _ => None,
         };
         let toast = match advice {
             // A move shows itself. A ring around the stock reads as "drop
             // here", so say what to do with it.
-            Advice::Do(Hint::Move { .. }) => None,
+            Advice::Do(Hint::Move { .. }) => explanation,
             Advice::Do(Hint::StockDeal { .. }) if self.kind == Some(GameKind::Spider) => {
                 Some("Deal more cards")
             }
@@ -68,6 +135,7 @@ impl AppModel {
     /// the highlight never lingers past the board state it was computed
     /// for.
     pub fn clear_spider_hint(&mut self) {
+        self.toast = None;
         self.spider_hint = None;
     }
 
@@ -92,6 +160,7 @@ impl AppModel {
         // its left neighbour). Use the unchecked path; the swaps
         // still land on the undo stack.
         session.apply_shuffle(swaps);
+        self.spider_hint = None;
         // A shuffle can put the last misplaced cards right. No gap takes
         // a card on a finished board, so this is the only place that win
         // can be noticed.

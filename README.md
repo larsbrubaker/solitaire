@@ -14,18 +14,18 @@ If you find it useful, here are a few ways to help keep development going:
 
 > **▶︎ [Play it in your browser](https://larsbrubaker.github.io/solitaire/)**
 
-Solitaire runs on desktop and in the browser with a shared Rust interface built on [agg-gui](https://github.com/larsbrubaker/agg-gui). Start with Klondike, FreeCell, Spider or Mom's Solitaire, or select **More Games** for Marlin Eller's Solitaire Workbench collection.
+Solitaire runs on desktop and in the browser with a shared Rust interface built on [agg-gui](https://github.com/larsbrubaker/agg-gui). Choose any of the 55 games and open **Rules** or **Menu → Help → How to play** for instructions at the table.
 
-## Marlin Eller's games
+Search by name, click a star to save a favorite, or choose **Recent** to return to a table. **Library** preserves your hand. **Resume** opens the most recent game. Hands, undo history, preferences and favorites are stored locally when storage is available. Clearing app or browser data removes them.
 
-The collection includes 55 games and 67 rule configurations. It adds 51 distinct titles and keeps Marlin's versions of the four home-screen games separately selectable.
+## Playing a game
 
-- Tap a card and its destination. Some games play a card immediately. **Menu → Help → About** shows the rules, this deal and your record for the current game.
+- Tap a card and its destination. Some games play a card immediately. **Rules** shows the rules, this deal and your record for the current game.
 - Pick variants under **Menu → Options**. For Oh Hell, choose Canfield and set Foundations to Start at aces.
 - To play the same deal as a friend, select the same game and options, then choose **Menu → Game → Play Deal Number…** and enter the case-sensitive code.
-- **More Games** goes back to the list and leaves your table and undo history available until you close or reload the app. Statistics and variant preferences are saved locally, separately from the original games.
+- Statistics and variant preferences are saved locally, for each game.
 
-Desktop and web share the [Rust rules engine](solitaire-core/src/ui/collection/engine). Marlin’s original Workbench provided the game definitions, deal algorithm and reference results. The catalog contains layout data, button labels, options and instructions. All deals, move checks, automatic moves, scoring and undo run in Rust.
+Desktop and web share the [Rust rules engine](solitaire-core/src/ui/collection/engine). Developer Marlin Eller contributed the Workbench implementation used to check the game definitions, deal algorithm and reference results. The catalog contains layout data, button labels, options and instructions. All deals, move checks, automatic moves, scoring and undo run in Rust.
 
 Run `cargo test -p solitaire-core --lib collection` to exercise the collection. The reference test replays three deals per configuration with seeds 1001 through 1003. Each trace compares card locations, face-up state, generator state, turn counts, completion, legal moves and enabled buttons before the next action. The reference data is compiled only for tests.
 
@@ -44,12 +44,12 @@ cd demo && bun install && bun run dev
 
 ## Controls
 
-- **Drag** any face-up card (or a valid descending tail) to a legal pile.
-- **Double-click** a face-up card to send it straight to a foundation when there's a legal target — the standard solitaire shortcut.
-- **Click** the stock pile to deal (1 card in Klondike, 3 in Classic, 10-card broadcast in Spider). When the stock is empty in Klondike/Classic, clicking it recycles the waste back face-down.
-- **Undo** / **New Deal** / **Main Menu** in the strip across the top.
-- **Hint** (or `H`) in Klondike, FreeCell and Spider shows a move that gets you somewhere. FreeCell hints follow a winning line.
-- **Auto-finish** plays out a FreeCell hand once every remaining card can go up. Turn it off under **Menu → Options**.
+- Tap a card to play or drag a run to a specific destination in placement games. Some games use pairs, gaps or a single tap anywhere on the table.
+- Choose **Hint** or press **H** to ask for help. Klondike, Spider and FreeCell use their own advisers. Other games highlight a legal move or explain a relevant action. A suggestion never commits a turn.
+- Choose **Undo**, **U**, **Ctrl+Z** or **Cmd+Z** to reverse a turn. The arrow keys move the keyboard cursor. **Enter** activates the indicated game or pile.
+- Choose **Rules** for the current game. On small screens **Menu** holds controls that do not fit. Swipe horizontally in the library or use **Previous** and **Next**.
+- **Menu → Options** contains game settings, **Reduce motion** and fullscreen. FreeCell also offers **Auto-finish**.
+- **Menu → Game** includes restart and numbered deals. Use the same game and variant to reproduce a deal.
 
 ## Workspace layout
 
@@ -71,21 +71,9 @@ Schema is shared with [Antidote](https://github.com/larsbrubaker/antidote): `gam
 
 Auth: Supabase email/password via REST. Tokens cached in a JSON file on native, `localStorage` in the browser. RLS enforces `auth.uid() = user_id` on user-scoped tables.
 
-## Status
-
-| Phase | Description | State |
-|-------|-------------|-------|
-| 0 | Repo scaffold + CI + Pages deploy | done |
-| 1 | Card framework (cards, piles, session, render) | done |
-| 2 | Klondike | done |
-| 3 | FreeCell | done |
-| 4 | Spider | done |
-| 5 | Classic | done |
-| 6 | Persistence + leaderboard | pending |
-
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). Bundled typefaces include [Nunito](solitaire-core/assets/Nunito-LICENSE-OFL.txt), [Lobster](solitaire-core/assets/Lobster-LICENSE-OFL.txt), [Cascadia Code](solitaire-core/assets/CascadiaCode-LICENSE-OFL.txt) and [Font Awesome](solitaire-core/assets/FontAwesome-LICENSE-OFL.txt).
 
 ---
 

@@ -17,13 +17,14 @@ mod drag;
 mod draw_tests;
 mod hints;
 mod pile_click;
+pub(super) mod undo;
 #[cfg(test)]
 mod win_report_tests;
 
 use std::sync::Arc;
 
 use agg_gui::draw_ctx::DrawCtx;
-use agg_gui::event::{Event, EventResult, MouseButton};
+use agg_gui::event::{Event, EventResult, Key, Modifiers, MouseButton};
 use agg_gui::geometry::{Rect, Size};
 use agg_gui::text::Font;
 use agg_gui::widget::Widget;
@@ -48,10 +49,12 @@ const CLICK_MOVE_RADIUS: f64 = 6.0;
 
 pub struct GameWidget {
     bounds: Rect,
+    cursor: super::cursor::Cursor,
     children: Vec<Box<dyn Widget>>,
     model: SharedModel,
     font: Arc<Font>,
     atlas: CardSpriteAtlas,
+    epoch: u64,
     drag: Option<DragState>,
     /// Last MouseDown timestamp + virtual-coord position; used to
     /// detect double-clicks for the auto-foundation shortcut.
@@ -97,10 +100,12 @@ impl GameWidget {
     pub fn new(model: SharedModel, font: Arc<Font>, atlas: CardSpriteAtlas) -> Self {
         Self {
             bounds: Rect::default(),
+            cursor: Default::default(),
             children: Vec::new(),
             model,
             font,
             atlas,
+            epoch: 0,
             drag: None,
             last_click: None,
             animations: Vec::new(),
@@ -136,7 +141,7 @@ impl GameWidget {
         if scale_unchanged && dims_unchanged && wide_touch == self.atlas.wide_touch {
             return;
         }
-        self.atlas = CardSpriteAtlas::build(&self.font, card_w, card_h, dpr);
+        self.atlas = CardSpriteAtlas::build(&super::card_font(), card_w, card_h, dpr);
         self.atlas.wide_touch = wide_touch;
     }
 }
@@ -149,8 +154,20 @@ impl Widget for GameWidget {
         self.bounds
     }
     fn set_bounds(&mut self, bounds: Rect) {
-        if bounds != self.bounds {
+        let epoch = self.model.borrow().hand_epoch;
+        if bounds != self.bounds || epoch != self.epoch {
             self.land_auto_finish();
+            self.cursor.clear();
+            self.epoch = epoch;
+            self.model.borrow_mut().undo_motion = None;
+            self.animations.clear();
+            self.deck_animations.clear();
+            self.last_click = None;
+            self.drag = None;
+            self.displayed_hint = None;
+            self.hint_anim = None;
+            self.hint_pulse = None;
+            self.hint_fade_out = None;
         }
         self.bounds = bounds;
         // Re-layout the active session's piles to the new playfield
@@ -158,8 +175,31 @@ impl Widget for GameWidget {
         // depends on `bounds`, so a window resize that doesn't go
         // through here would leave stale positions.
         let rect = playfield_rect(bounds);
-        if let Some(s) = self.model.borrow_mut().session.as_mut() {
+        let mut model = self.model.borrow_mut();
+        if let Some(s) = model.session.as_mut() {
             s.relayout(rect);
+        }
+        let mut opening = std::mem::take(&mut model.opening_motion);
+        // A move, Undo or a different hand may precede the first layout.
+        // Never replay opening flights over a board that has moved on.
+        if !model.reduced_motion
+            && model.kind == Some(crate::games::GameKind::FreeCell)
+            && opening
+                .last()
+                .zip(model.session.as_ref())
+                .is_some_and(|(last, hand)| {
+                    last.after
+                        .iter()
+                        .all(|p| p.cards == hand.piles().get(p.id).cards)
+                })
+        {
+            use crate::games::{freecell::FreeCell, GameRules};
+            let slots = FreeCell::new().pile_layout(rect);
+            for record in &mut opening {
+                record.before.update_layout(&slots);
+                record.after.update_layout(&slots);
+            }
+            auto_finish::queue_finish(&mut self.animations, &opening, web_time::Instant::now());
         }
     }
     fn children(&self) -> &[Box<dyn Widget>] {
@@ -179,6 +219,11 @@ impl Widget for GameWidget {
 
     fn paint(&mut self, ctx: &mut dyn DrawCtx) {
         self.ensure_atlas_for_session();
+        if let Some(flights) = self.model.borrow_mut().undo_motion.take() {
+            self.animations = flights;
+            self.deck_animations.clear();
+            self.drag = None;
+        }
         // Drop completed animations BEFORE this frame's paint so a
         // landed card lights up in the same frame the in-flight one
         // would otherwise still draw.
@@ -188,6 +233,14 @@ impl Widget for GameWidget {
         // Spider Hint: detect a fresh Hint button press and snapshot
         // a new ghost preview before we paint anything.
         self.tick_hint_animation();
+        let reduced = self.model.borrow().reduced_motion;
+        if reduced {
+            self.land_auto_finish();
+            self.animations.clear();
+            self.deck_animations.clear();
+            self.hint_anim = None;
+            self.hint_pulse = None;
+        }
 
         // Paint piles directly — pile origins are already in screen
         // coordinates (set by `set_bounds` → `relayout`).
@@ -218,6 +271,7 @@ impl Widget for GameWidget {
         // The one-shot ghost preview rides on top of the static
         // highlight; it fades to 0 alpha and the widget drops it.
         self.paint_hint_animation(ctx);
+        self.cursor.paint(ctx);
 
         // Paint in-flight card animations on top of the static
         // piles. Each animation projects a 3-D Y-axis-rotated card
@@ -321,7 +375,7 @@ impl Widget for GameWidget {
         if let Some((msg, started)) = toast {
             // Sit the toast just below the top edge of the playfield so
             // it doesn't collide with the menu bar or the win banner.
-            let toast_y = pf.y + pf.height - 80.0;
+            let toast_y = pf.y + 6.;
             super::toast::paint_toast(ctx, &self.font, pf.x, toast_y, pf.width, &msg, started);
         }
 
@@ -332,7 +386,7 @@ impl Widget for GameWidget {
             let seed = model.session.as_ref().map_or(0, |s| s.seed());
             (model.screen == Screen::Won, seed)
         };
-        self.celebration.paint(ctx, won, pf, seed);
+        self.celebration.paint(ctx, won && !reduced, pf, seed);
     }
 
     fn on_event(&mut self, event: &Event) -> EventResult {
@@ -356,10 +410,15 @@ impl Widget for GameWidget {
                 self.last_click = Some((web_time::Instant::now(), vx, vy));
                 // Touching the playfield retires whatever hint is on
                 // screen — smooth fade-out from the current alpha.
+                self.cursor.clear();
                 self.start_hint_fade_out();
+                self.model.borrow_mut().toast = None;
 
                 if self.is_moms() {
                     if self.try_moms_click(vx, vy) {
+                        return EventResult::Consumed;
+                    }
+                    if self.try_start_drag(vx, vy) {
                         return EventResult::Consumed;
                     }
                     return EventResult::Ignored;
@@ -411,6 +470,45 @@ impl Widget for GameWidget {
         }
     }
 
+    fn on_unconsumed_key(&mut self, key: &Key, _: Modifiers) -> EventResult {
+        if !self.is_visible() {
+            return EventResult::Ignored;
+        }
+        let m = self.model.borrow();
+        if m.help.is_some()
+            || m.confirm.is_some()
+            || m.play_deal_dialog_open
+            || m.auto_finish_playing()
+        {
+            return EventResult::Ignored;
+        }
+        let Some(hand) = &m.session else {
+            return EventResult::Ignored;
+        };
+        if self.cursor.navigate(
+            key,
+            hand.piles().iter().map(|p| {
+                let (x, y, w, h) = p.card_rect(p.len().saturating_sub(1));
+                Rect::new(x, y, w, h)
+            }),
+        ) {
+            agg_gui::animation::request_draw();
+            return EventResult::Consumed;
+        }
+        drop(m);
+        if let (Key::Enter, Some(p)) = (key, self.cursor.current()) {
+            self.start_hint_fade_out();
+            if self.is_moms() {
+                self.try_moms_click(p.x, p.y);
+            } else if !self.try_pile_click(p.x, p.y) && self.try_start_drag(p.x, p.y) {
+                if let Some(d) = self.drag.take() {
+                    self.try_single_click_move(d.source_pile, d.start_idx);
+                }
+            }
+            return EventResult::Consumed;
+        }
+        EventResult::Ignored
+    }
     fn needs_draw(&self) -> bool {
         // Visibility guard mirroring the framework default (agg-gui
         // `Widget::needs_draw`): an invisible subtree must NOT keep the

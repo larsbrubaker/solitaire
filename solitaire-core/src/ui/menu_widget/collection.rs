@@ -43,8 +43,8 @@ pub(super) fn game_items(board: &Board) -> Vec<MenuEntry> {
         MenuItem::action("Play Deal Number\u{2026}", "play-deal-number").into(),
         MenuItem::action("Restart this Deal", "restart").into(),
         MenuEntry::Separator,
-        MenuItem::action("Back to More Games", "collection-list").into(),
-        MenuItem::action("Back to Main Menu", "title").into(),
+        MenuItem::action("Hint", "hint").shortcut("H").into(),
+        MenuItem::action("Library", "title").into(),
     ]
 }
 
@@ -72,7 +72,7 @@ pub(super) fn option_items(board: &Board) -> Vec<MenuEntry> {
 /// main games' actions.
 pub(super) fn handle_action(model: &mut AppModel, action: &str) {
     if action == "collection-list" {
-        model.open_collection();
+        model.request_main_menu();
     } else if let Some(i) = action.strip_prefix(VARIANT).and_then(|i| i.parse().ok()) {
         model.request_collection_deal(CollectionDeal::Variant(i));
     }
@@ -139,18 +139,15 @@ mod tests {
                 format!("-Deal {deal}"),
                 "Play Deal Number\u{2026}".into(),
                 "Restart this Deal".into(),
-                "Back to More Games".into(),
-                "Back to Main Menu".to_string(),
+                "Hint".into(),
+                "Library".to_string(),
             ]
         );
         assert_eq!(
             rows(&m, "Options")[..3],
             ["-Scoring", "*American", "English"]
         );
-        assert_eq!(
-            rows(&m, "Help"),
-            ["About Poker Squares\u{2026}", "About\u{2026}"]
-        );
+        assert_eq!(rows(&m, "Help"), ["How to play", "About\u{2026}"]);
         handle_action(&mut m, "help-about");
         assert_eq!(m.help, Some(HelpKind::Collection));
 

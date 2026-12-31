@@ -242,6 +242,7 @@ impl GameWidget {
                     );
                     session.is_won()
                 };
+                model.spider_hint = None;
                 model.moms_waiting_king_at = None;
                 if won {
                     model.mark_won();

@@ -28,6 +28,7 @@ use super::dyn_session::DynGameSession;
 mod auto_finish;
 mod collection;
 mod hints;
+mod resume;
 #[cfg(test)]
 mod tests;
 
@@ -59,7 +60,8 @@ pub enum HelpKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfirmAction {
     NewDeal(GameKind),
-    MainMenu,
+    Restart,
+    DealNumber(GameKind, u64),
     /// Klondike draw-count change picked from Options while a game
     /// with moves is in progress. The pending value rides on the
     /// variant; only applied if the user confirms.
@@ -118,11 +120,14 @@ pub struct AppModel {
     /// widget reads this for visibility and writes it on cancel /
     /// commit.
     pub play_deal_dialog_open: bool,
-    /// True while the HUD hamburger popup is open (compact mode).
-    /// The HUD widget reads this for visibility of the vertical
-    /// action list and writes it when the hamburger is tapped or
-    /// when an action button inside the popup is clicked.
-    pub hud_hamburger_open: bool,
+    pub(super) overflow: Vec<super::hud_widget::Action>,
+    pub(super) opening_motion: Vec<crate::session::AppliedMoveRecord>,
+    pub(super) undo_motion: Option<Vec<super::animation::CardAnim>>,
+    pub(super) hand_epoch: u64,
+    saved_turn: Cell<Option<(u64, usize)>>,
+    pub(super) parked: std::collections::HashMap<GameKind, (Box<dyn DynGameSession>, bool)>,
+    pub reduced_motion: bool,
+
     /// Mom's Solitaire state: when the player clicks an Ace gap at
     /// column 0, that gap's pile id lands here and the game waits for
     /// the next click to land on a King — that King will be swapped
@@ -201,7 +206,14 @@ impl AppModel {
             help: None,
             confirm: None,
             play_deal_dialog_open: false,
-            hud_hamburger_open: false,
+            opening_motion: Vec::new(),
+            undo_motion: None,
+            hand_epoch: 0,
+            saved_turn: Cell::new(None),
+            parked: Default::default(),
+            reduced_motion: crate::platform::storage_load("reduce-motion").as_deref()
+                == Some("true"),
+            overflow: Vec::new(),
             moms_waiting_king_at: None,
             spider_hint: None,
             spider_hint_seq: 0,
@@ -211,7 +223,7 @@ impl AppModel {
             show_seed_gen_window: Rc::new(Cell::new(false)),
             frame_history: shared_frame_history(),
             win_reported: false,
-            collection: None,
+            collection: Some(super::collection::CollectionState::new()),
         }
     }
 
@@ -313,11 +325,7 @@ impl AppModel {
     }
 
     pub fn request_main_menu(&mut self) {
-        if self.game_in_progress_has_moves() {
-            self.confirm = Some(ConfirmAction::MainMenu);
-        } else {
-            self.back_to_title();
-        }
+        self.back_to_title();
     }
 
     pub fn confirm_pending_action(&mut self) {
@@ -326,7 +334,8 @@ impl AppModel {
         };
         match action {
             ConfirmAction::NewDeal(kind) => self.start_game(kind),
-            ConfirmAction::MainMenu => self.back_to_title(),
+            ConfirmAction::Restart => self.restart_confirmed(),
+            ConfirmAction::DealNumber(kind, seed) => self.start_game_with_seed(kind, seed),
             ConfirmAction::ApplyKlondikeDrawCount(n) => self.apply_klondike_draw_count(n),
             ConfirmAction::ApplySpiderSuitCount(n) => self.apply_spider_suit_count(n),
             ConfirmAction::ApplySpiderWinnableOnly(on) => {
@@ -391,7 +400,11 @@ impl AppModel {
         }
         self.play_deal_dialog_open = false;
         self.confirm = None;
-        self.start_game_with_seed(kind, seed);
+        if self.game_in_progress_has_moves() {
+            self.confirm = Some(ConfirmAction::DealNumber(kind, seed));
+        } else {
+            self.start_game_with_seed(kind, seed);
+        }
         Ok(())
     }
 
@@ -403,50 +416,6 @@ impl AppModel {
                 .session
                 .as_ref()
                 .is_some_and(|session| session.has_moves())
-    }
-
-    pub fn start_game_with_seed(&mut self, kind: GameKind, seed: u64) {
-        self.settle_auto_finish();
-        self.hinters = hints::Hinters::default();
-        let session: Box<dyn DynGameSession> = match kind {
-            GameKind::Klondike => Box::new(GameSession::new(
-                Klondike::with_draw_count(self.klondike_draw_count),
-                seed,
-            )),
-            GameKind::FreeCell => {
-                // When the winnable-only toggle is on, `start_game`
-                // hands us a Microsoft game number (1..1_000_000) cast
-                // into a u64. Build the FreeCell rules with that
-                // number so the deal reproduces Jim Horne's classic
-                // layout. Restart-with-same-seed then re-deals the
-                // exact same Microsoft game.
-                if self.freecell_winnable_only && seed > 0 && seed <= MS_FREECELL_MAX_U64 {
-                    Box::new(GameSession::new(
-                        FreeCell::with_ms_game_number(seed as u32),
-                        seed,
-                    ))
-                } else {
-                    Box::new(GameSession::new(FreeCell::new(), seed))
-                }
-            }
-            GameKind::Spider => Box::new(GameSession::new(
-                Spider {
-                    suit_count: self.spider_suit_count,
-                    one_suit: self.spider_one_suit,
-                },
-                seed,
-            )),
-            GameKind::MomsSolitaire => Box::new(GameSession::new(MomsSolitaire::new(), seed)),
-        };
-        self.session = Some(session);
-        self.kind = Some(kind);
-        self.screen = Screen::Game;
-        self.win_reported = false;
-        self.confirm = None;
-        // Dismiss transient controls and selections from the previous deal.
-        self.moms_waiting_king_at = None;
-        self.hud_hamburger_open = false;
-        self.spider_hint = None;
     }
 
     /// The hand on the table has just been won: show the won screen and
@@ -486,10 +455,17 @@ impl AppModel {
         // Not again until the player's next move.
         self.auto_finish = AutoFinish::Idle;
         self.clear_spider_hint();
-        self.hud_hamburger_open = false;
+        self.overflow.clear();
         if let Some(session) = self.session.as_mut() {
-            if session.try_undo() && !session.is_won() {
-                self.screen = Screen::Game;
+            let before = (!self.reduced_motion)
+                .then(|| (session.piles().clone(), session.history().clone()));
+            if session.try_undo() {
+                self.undo_motion = before.map(|(piles, log)| {
+                    super::game_widget::undo::rewind(&piles, session.piles(), log)
+                });
+                if !session.is_won() {
+                    self.screen = Screen::Game;
+                }
             }
         }
     }
@@ -499,6 +475,13 @@ impl AppModel {
         if self.collection_board().is_some() {
             return self.request_collection_deal(CollectionDeal::Restart);
         }
+        if self.game_in_progress_has_moves() {
+            self.confirm = Some(ConfirmAction::Restart);
+            return;
+        }
+        self.restart_confirmed()
+    }
+    fn restart_confirmed(&mut self) {
         let Some(kind) = self.kind else { return };
         let Some(seed) = self.session.as_ref().map(|s| s.seed()) else {
             return;
@@ -536,7 +519,7 @@ impl AppModel {
         if self.klondike_winnable_only {
             self.start_game(GameKind::Klondike);
         } else {
-            self.restart_current_deal();
+            self.restart_confirmed();
         }
     }
 
@@ -565,7 +548,7 @@ impl AppModel {
         if self.spider_winnable_only {
             self.start_game(GameKind::Spider);
         } else {
-            self.restart_current_deal();
+            self.restart_confirmed();
         }
     }
 
@@ -654,12 +637,21 @@ impl AppModel {
 
     pub fn back_to_title(&mut self) {
         self.settle_auto_finish();
-        self.session = None;
+        self.save_hand();
+        if let (Some(kind), Some(hand)) = (self.kind, self.session.take()) {
+            self.parked.insert(kind, (hand, self.win_reported));
+        }
+        self.toast = None;
+        self.overflow.clear();
+        if let Some(c) = &mut self.collection {
+            c.board = None;
+            c.motion = None;
+        }
         self.kind = None;
         self.screen = Screen::Title;
         self.confirm = None;
         self.moms_waiting_king_at = None;
-        self.hud_hamburger_open = false;
+        self.overflow.clear();
         self.spider_hint = None;
     }
 

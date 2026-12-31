@@ -32,26 +32,26 @@ use super::app_model::SharedModel;
 use super::icons::{FA_PLAY, FA_XMARK};
 
 const SCRIM: Color = Color::from_rgba8(0x00, 0x00, 0x00, 0x90);
-const PANEL_BG: Color = Color::from_rgb8(0x1a, 0x2c, 0x20);
+const PANEL_BG: Color = crate::ui::theme::PINE;
 const PANEL_BORDER: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0x55);
-const TITLE_TEXT: Color = Color::from_rgb8(0xff, 0xd7, 0x00);
+const TITLE_TEXT: Color = crate::ui::theme::GOLD;
 const BODY_TEXT: Color = Color::from_rgb8(0xff, 0xff, 0xff);
 const HINT_TEXT: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0xb0);
 const ERROR_TEXT: Color = Color::from_rgb8(0xff, 0x80, 0x80);
 const FIELD_BG: Color = Color::from_rgb8(0x0c, 0x1c, 0x12);
 const FIELD_BORDER: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0x55);
-const FIELD_BORDER_FOCUSED: Color = Color::from_rgb8(0xff, 0xd7, 0x00);
-const BTN_BG: Color = Color::from_rgb8(0x1f, 0x4d, 0x2e);
-const BTN_BG_HOVER: Color = Color::from_rgb8(0x29, 0x68, 0x3e);
-const BTN_BG_PRESSED: Color = Color::from_rgb8(0x18, 0x3d, 0x24);
+const FIELD_BORDER_FOCUSED: Color = crate::ui::theme::GOLD;
+const BTN_BG: Color = crate::ui::theme::CONTROL;
+const BTN_BG_HOVER: Color = crate::ui::theme::HOVER;
+const BTN_BG_PRESSED: Color = crate::ui::theme::FELT;
 const BTN_BORDER: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0x80);
 
 const PANEL_W: f64 = 460.0;
 const PANEL_H: f64 = 230.0;
 const PAD: f64 = 22.0;
-const BTN_H: f64 = 40.0;
+const BTN_H: f64 = 44.0;
 const BTN_GAP: f64 = 16.0;
-const FIELD_H: f64 = 40.0;
+const FIELD_H: f64 = 44.0;
 
 fn field_theme() -> TextFieldTheme {
     TextFieldTheme {
@@ -115,7 +115,7 @@ impl PlayDealDialog {
         let error = Rc::new(Cell::new(None));
         let (enter_error, edit_error) = (Rc::clone(&error), Rc::clone(&error));
         let filter_model = model.clone();
-        let field = TextField::new(font.clone())
+        let field = TextField::new(super::card_font())
             .with_text_cell(Rc::clone(&text_cell))
             .with_font_size(20.0)
             .with_padding(10.0)

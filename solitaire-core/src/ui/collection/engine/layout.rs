@@ -48,6 +48,49 @@ impl Table {
                 x += 50. + self.len(l.i).saturating_sub(1) as f64 * l.dx + gap;
             }
         }
+        if self.portrait {
+            for a in &mut layout {
+                match self.id() {
+                    "klondike" | "freecell" | "hardcell" | "yukon" | "russian" => {
+                        let (origin, step) = match self.id() {
+                            "klondike" | "yukon" | "russian" => (40., 80.),
+                            "freecell" => (36., 64.),
+                            _ => (46., 72.),
+                        };
+                        a.x = 31. + (a.x - origin) * 55. / step;
+                    }
+                    "gaps" | "moms" => {
+                        let n = a.i - 2;
+                        a.x = 36. + (n / 13) as f64 * 64.;
+                        a.y = 44. + (n % 13) as f64 * 77.;
+                    }
+                    "concentration" | "accordion" => {
+                        let n = a.i - 1;
+                        a.x = 34. + (n % 7) as f64 * 57.;
+                        a.y =
+                            45. + (n / 7) as f64 * if self.id() == "accordion" { 95. } else { 80. };
+                        if a.i == 53 {
+                            a.dx = 0.;
+                        }
+                    }
+                    "crazyquilt" => match a.i {
+                        0 | 1 => {
+                            a.x = 57. + a.i as f64 * 80.;
+                            a.y = 46.;
+                        }
+                        2..=9 => {
+                            a.x = 49. + (a.i - 2) as f64 * 72.;
+                            a.y = 741.;
+                        }
+                        _ => {
+                            a.x -= 96.;
+                            a.y += 90.;
+                        }
+                    },
+                    _ => {}
+                }
+            }
+        }
         layout
     }
     fn positions(&self, a: &Layout) -> Vec<Point> {
@@ -116,6 +159,7 @@ impl Hand {
         let t = &self.t;
         let g = t.g;
         let mut b = Board {
+            portrait: t.portrait,
             title: &g.title,
             rules: &g.rules,
             size: g.size,
@@ -156,40 +200,24 @@ impl Hand {
             marks.push((*p, if *p == ms[0].from { ms[0].n } else { 1 }, "m-chosen"));
         } else if let Some((m, _)) = &self.offer {
             marks.push((m.to, 1, "m-offer"));
-        } else if !b.done {
-            match t.id() {
-                "moms" | "gaps" | "accordion" => {
-                    for m in t.legal() {
-                        let p = if t.id() == "accordion" { m.from } else { m.to };
-                        if !marks.iter().any(|r| r.0 == p) {
-                            marks.push((p, 1, "m-live"));
-                        }
-                    }
-                }
-                "clock" => marks.push((
-                    t.at("pile0") + t.top(t.at("hand")).map_or(13, |c| c.r) - 1,
-                    1,
-                    "m-next",
-                )),
-                "spoilt" => {
-                    if let Some(c) = t.top(t.at("hand")) {
-                        marks.push((t.home(c), 1, "m-next"));
-                    }
-                }
-                _ => {}
-            }
         }
+        let guidance = self.hint.map(|index| self.suggestion(index, &mut marks));
         for a in t.layout() {
             let pts = t.positions(&a);
             let slot = (a.x, a.y, if a.turned { 90. } else { 0. });
+            if a.scatter {
+                b.targets.extend(pts.iter().map(|p| (p.0, p.1)));
+            } else if !a.no_slot || !pts.is_empty() {
+                let &(x, y, _) = pts.last().unwrap_or(&slot);
+                b.targets.push((x, y));
+            }
             if !a.no_slot {
+                b.ids.push(None);
                 b.cards.push((slot.0, slot.1, slot.2, 0, 0));
             }
             for (i, &(x, y, angle)) in pts.iter().enumerate() {
-                if !a.scatter && pts.get(i + 1) == Some(&pts[i]) {
-                    continue;
-                }
                 let c = t.cards[a.i][i];
+                b.ids.push(Some(c.id));
                 b.cards
                     .push((x, y, angle, if c.up { c.r as i8 } else { -1 }, c.s));
             }
@@ -202,6 +230,28 @@ impl Hand {
             }
         }
         self.describe(&mut b, stats);
+        if t.portrait {
+            b.size = match t.id() {
+                "klondike" | "yukon" | "russian" => [392., g.size[1]],
+                "freecell" | "hardcell" => [447., g.size[1]],
+                "gaps" | "moms" => [264., 1012.],
+                "concentration" => [410., 655.],
+                "accordion" => [410., 760.],
+                "crazyquilt" => {
+                    b.labels = vec![
+                        (57., 92., "STOCK".into(), false),
+                        (157., 92., "WASTE".into(), false),
+                        (150., 694., "ACES".into(), false),
+                        (450., 694., "KINGS".into(), false),
+                    ];
+                    [608., 790.]
+                }
+                _ => b.size,
+            };
+        }
+        if let Some(message) = guidance {
+            b.message = message;
+        }
         b
     }
 }

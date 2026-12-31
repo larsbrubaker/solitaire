@@ -18,6 +18,7 @@ pub const FA_GEAR: char = '\u{f013}';
 pub const FA_UNDO: char = '\u{f01e}';
 /// FA Free Solid: f021 — refresh / arrows-rotate (new deal).
 pub const FA_REFRESH: char = '\u{f021}';
+pub const FA_BOOK: char = '\u{f02d}';
 /// FA Free Solid: f015 — house (back to title).
 pub const FA_HOME: char = '\u{f015}';
 /// FA Free Solid: f091 — trophy (leaderboard / win).
@@ -42,3 +43,4 @@ pub const FA_SHUFFLE: char = '\u{f074}';
 pub const FA_ARROW_UP: char = '\u{f062}';
 /// FA Free Solid: f04e — fast forward (play to the end).
 pub const FA_FORWARD: char = '\u{f04e}';
+pub const STAR: &str = "\u{f005}";

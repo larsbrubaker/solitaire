@@ -58,7 +58,7 @@ impl GameWidget {
 /// Queue a flight for each record, one card each, and say when the last one
 /// lands. The session has moved every card already, so each is drawn where
 /// it lay until its turn.
-fn queue_finish(
+pub(super) fn queue_finish(
     animations: &mut Vec<CardAnim>,
     records: &[AppliedMoveRecord],
     now: Instant,

@@ -69,7 +69,11 @@ impl Card {
         matches!(self.s, 1 | 2)
     }
     pub fn label(self) -> String {
-        format!("{}{}", rank(self.r), ["♠", "♥", "♦", "♣"][self.s])
+        format!(
+            "{} of {}",
+            rank(self.r),
+            ["spades", "hearts", "diamonds", "clubs"][self.s]
+        )
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -80,6 +84,7 @@ pub struct Move {
 }
 #[derive(Clone)]
 pub struct Table {
+    pub portrait: bool,
     pub g: &'static Game,
     pub seed: i64,
     pub rng: u32,
@@ -103,6 +108,7 @@ pub struct Table {
 impl Table {
     pub fn new(g: &'static Game, seed: i64, opt: usize) -> Self {
         let mut t = Self {
+            portrait: false,
             g,
             seed,
             opt,

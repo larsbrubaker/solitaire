@@ -91,21 +91,22 @@ impl Harness {
             buttons.iter().find(|b| b.0 == label).map(|b| b.1)
         };
         if find(self).is_none() {
-            let more = self.buttons().into_iter().find(|b| b.0 == "More");
-            self.tap_rect(more.expect("More holds the hidden buttons").1);
+            let index = self
+                .model
+                .borrow()
+                .overflow
+                .iter()
+                .position(|a| a.label() == label)
+                .unwrap_or_else(|| panic!("missing {label}"));
+            crate::ui::menu_widget::handle_action(
+                &mut self.model.borrow_mut(),
+                &format!("toolbar-{index}"),
+            );
+            self.frame();
+            return;
         }
         let rect = find(self).unwrap_or_else(|| panic!("no {label} button"));
         self.tap_rect(rect);
-    }
-
-    fn list(&self) -> list::ListLayout {
-        let model = self.model.borrow();
-        let state = model.collection.as_ref().unwrap();
-        list::ListLayout::new(
-            layout::compute(self.size).playfield_rect,
-            state.games.len(),
-            state.page,
-        )
     }
 
     fn undo_count(&self) -> usize {
@@ -134,30 +135,10 @@ const WINDOWS: [(u32, u32); 3] = [(844, 390), (390, 844), (1024, 768)];
 fn title_to_list_to_game_and_back() {
     for (w, h) in WINDOWS {
         let mut t = Harness::new(w, h);
-        // More Games spans the bottom of the title's button block. Walk up
-        // the middle of the window to it.
-        let mut y = 12.;
-        while t.model.borrow().screen == Screen::Title {
-            t.tap(w as f64 / 2., y);
-            y += 8.;
-            assert!(y < h as f64 / 2., "no More Games button at {w}x{h}");
-        }
-        assert_eq!(t.model.borrow().screen, Screen::Collection);
-        assert!(t.model.borrow().collection_board().is_none());
-
-        // Page to Clock and open it.
-        let clock = {
-            let model = t.model.borrow();
-            let games = &model.collection.as_ref().unwrap().games;
-            games.iter().position(|g| g.0 == "clock").unwrap()
-        };
-        let rect = loop {
-            let list = t.list();
-            if let Some(cell) = list.games.iter().find(|c| c.1 == clock) {
-                break cell.0;
-            }
-            t.tap_rect(list.pager.expect("a page with Clock").2);
-        };
+        let area = crate::ui::title_widget::area(t.size);
+        t.tap_rect(crate::ui::title_widget::search(area));
+        t.type_keys("Clock");
+        let rect = crate::ui::title_widget::list::ListLayout::new(area, 1, 0).games[0].0;
         t.tap_rect(rect);
         assert_eq!(t.model.borrow().collection_board().unwrap().title, "Clock");
 
@@ -166,15 +147,11 @@ fn title_to_list_to_game_and_back() {
         t.tap(p.x, p.y);
         assert_eq!(t.undo_count(), 1, "{w}x{h}");
         let deal = t.deal();
-        t.tap_button("More Games");
-        assert!(t.model.borrow().collection_board().is_none());
-        assert_eq!(t.model.borrow().confirm, None, "leaving loses nothing");
-        let rect = t.list().games.iter().find(|c| c.1 == clock).unwrap().0;
+        t.tap_button("Library");
+        assert_eq!(t.model.borrow().confirm, None);
         t.tap_rect(rect);
         assert_eq!((t.undo_count(), t.deal()), (1, deal));
-
-        t.tap_button("More Games");
-        t.tap_button("Main Menu");
+        t.tap_button("Library");
         assert_eq!(t.model.borrow().screen, Screen::Title);
     }
 }
@@ -185,7 +162,7 @@ fn main_menu_from_a_game_keeps_the_hand() {
     let p = t.table_center();
     t.tap(p.x, p.y);
     let deal = t.deal();
-    t.tap_button("Main Menu");
+    t.tap_button("Library");
     assert_eq!(t.model.borrow().screen, Screen::Title);
     assert_eq!(t.model.borrow().confirm, None);
     t.model.borrow_mut().open_collection();
@@ -344,7 +321,7 @@ fn deal_code_is_typed_in_the_dialog() {
 fn help_shows_the_games_rules_and_record() {
     let mut t = Harness::playing(1024, 768, "clock");
     let (title, body) = t.model.borrow().collection_help();
-    assert_eq!(title, "About Clock");
+    assert_eq!(title, "Clock — Rules");
     assert!(
         body.contains("fourth king") && body.contains("0 won"),
         "{body}"
@@ -399,7 +376,7 @@ fn reopening_a_won_hand_does_not_celebrate_again() {
         let games = &model.collection.as_ref().unwrap().games;
         games.iter().position(|g| g.0 == "clock").unwrap()
     };
-    t.tap_button("More Games");
+    t.tap_button("Library");
     t.model.borrow_mut().open_collection_game(index);
     t.frame();
     assert!(t.model.borrow().collection_board().unwrap().won);
@@ -411,29 +388,9 @@ fn reopening_a_won_hand_does_not_celebrate_again() {
 
     // Taking back the last card and playing it again is a new win.
     t.tap_button("Undo");
-    assert!(!celebrating(&t));
+    assert!(!t.model.borrow().collection.as_ref().unwrap().celebrate);
     t.tap_button("Turn next card");
     assert!(celebrating(&t));
-}
-
-#[test]
-fn list_fits_its_area_with_finger_sized_buttons() {
-    for (w, h) in WINDOWS.into_iter().chain([(320, 568), (1920, 1080)]) {
-        let area = layout::compute(Size::new(w.into(), h.into())).playfield_rect;
-        let mut listed = vec![];
-        let pages = list::ListLayout::new(area, 55, 0).pages;
-        for page in 0..pages {
-            let l = list::ListLayout::new(area, 55, page);
-            let pager = l.pager.iter().flat_map(|p| [p.0, p.1, p.2]);
-            for r in l.games.iter().map(|g| g.0).chain(pager).chain([l.title]) {
-                assert!(r.y >= area.y - 1e-6 && r.top() <= area.top() + 1e-6);
-                assert!(r.x >= area.x - 1e-6 && r.right() <= area.right() + 1e-6);
-            }
-            assert!(l.games.iter().all(|g| g.0.height >= 44.), "{w}x{h}");
-            listed.extend(l.games.iter().map(|g| g.1));
-        }
-        assert_eq!(listed, (0..55).collect::<Vec<_>>());
-    }
 }
 
 /// Writes pictures of the screen to `$COLLECTION_PNGS`:
@@ -461,9 +418,28 @@ fn render_pictures() {
             .borrow_mut()
             .start_game_with_seed(crate::games::GameKind::Klondike, 42);
         save(&mut t, "klondike");
-        t.model.borrow_mut().open_collection();
+        t.model.borrow_mut().show_rules();
+        save(&mut t, "rules");
+        t.model.borrow_mut().help = None;
+        t.model.borrow_mut().show_hint();
+        save(&mut t, "hint");
+        t.model.borrow_mut().request_main_menu();
         save(&mut t, "list");
-        for id in ["freecell", "clock", "golf", "spider", "pokersquares"] {
+        t.model
+            .borrow_mut()
+            .start_game_with_seed(crate::games::GameKind::FreeCell, 42);
+        save(&mut t, "freecell");
+        t.model.borrow_mut().request_main_menu();
+        for id in [
+            "clock",
+            "golf",
+            "spider",
+            "pokersquares",
+            "gaps",
+            "concentration",
+            "crazyquilt",
+            "accordion",
+        ] {
             t.open(id);
             save(&mut t, id);
         }
@@ -488,8 +464,9 @@ fn render_pictures() {
             }
         }
         save(&mut t, "alhambra");
-        t.model.borrow_mut().hud_hamburger_open = true;
-        save(&mut t, "more");
+        t.tap(28., h as f64 - 22.);
+        save(&mut t, "menu");
+        t.app.on_key_down(Key::Escape, Modifiers::default());
         t.model.borrow_mut().help = Some(HelpKind::Collection);
         save(&mut t, "help");
         t.model.borrow_mut().help = None;
@@ -509,4 +486,70 @@ fn render_pictures() {
         save(&mut t, "won");
     }
     set_input_profile(InputProfile::Desktop);
+}
+
+#[test]
+fn search_favorite_resume_and_manual_hint() {
+    let mut h = Harness::new(390, 844);
+    let a = crate::ui::title_widget::area(h.size);
+    h.tap_rect(crate::ui::title_widget::search(a));
+    h.type_keys("Aces Up");
+    let list = crate::ui::title_widget::list::ListLayout::new(a, 1, 0);
+    let game = list.games[0].0;
+    h.tap(game.right() - 20., game.top() - 20.);
+    assert_eq!(h.model.borrow().screen, Screen::Title);
+    h.tap_rect(game);
+    assert_eq!(
+        h.model.borrow().collection_board().unwrap().title,
+        "Aces Up"
+    );
+    assert!(h
+        .model
+        .borrow()
+        .collection_board()
+        .unwrap()
+        .rings
+        .is_empty());
+    h.tap_button("Hint");
+    assert!(!h
+        .model
+        .borrow()
+        .collection_board()
+        .unwrap()
+        .message
+        .is_empty());
+    assert_eq!(h.undo_count(), 0);
+    let deal = h.deal();
+    h.tap_button("Library");
+    h.tap(280., 820.);
+    assert_eq!(h.deal(), deal);
+    assert!(h
+        .model
+        .borrow()
+        .collection_board()
+        .unwrap()
+        .rings
+        .is_empty());
+}
+
+#[test]
+fn marlin_card_motion_and_reduced_motion_leave_the_same_hand() {
+    for reduced in [true, false] {
+        let mut h = Harness::playing(390, 844, "klondike");
+        h.model.borrow_mut().reduced_motion = reduced;
+        let cards = h.model.borrow().collection_board().unwrap().cards.clone();
+        h.model.borrow_mut().send_collection(Command::Button(0));
+        h.frame();
+        assert_eq!(h.undo_count(), 1);
+        let table = h
+            .app
+            .root()
+            .children()
+            .iter()
+            .find(|w| w.type_name() == "Collection")
+            .unwrap();
+        assert_eq!(table.needs_draw(), !reduced);
+        h.tap_button("Undo");
+        assert_eq!(h.model.borrow().collection_board().unwrap().cards, cards);
+    }
 }

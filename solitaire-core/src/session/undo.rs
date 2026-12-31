@@ -6,13 +6,16 @@
 
 use super::moves::Move;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct UndoStack {
+    // Opening foundation moves belong to the deal, outside player Undo.
+    #[serde(default)]
+    pub(crate) opening: Vec<Move>,
     history: Vec<(Move, Origin)>,
     shuffles: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Origin {
     Player,
     Shuffle,
@@ -55,5 +58,37 @@ impl UndoStack {
 
     pub fn clear(&mut self) {
         *self = Self::default();
+    }
+}
+
+impl UndoStack {
+    /// Reconstruct the board from the original deal. Never apply an incomplete log.
+    pub(crate) fn replay(&self, piles: &mut crate::piles::PileSet) -> bool {
+        let mut next = piles.clone();
+        let mut shuffles = 0;
+        for (m, origin) in self
+            .opening
+            .iter()
+            .copied()
+            .map(|m| (m, Origin::FollowUp))
+            .chain(self.history.iter().copied())
+        {
+            if m.from == m.to
+                || m.from as usize >= next.len()
+                || m.to as usize >= next.len()
+                || m.take == 0
+                || next.get(m.from).len() < (m.take as usize)
+                || (m.swap_with_top && (m.take != 1 || next.get(m.to).is_empty()))
+            {
+                return false;
+            }
+            shuffles += u32::from(origin == Origin::Shuffle);
+            super::apply_move(&mut next, &m);
+        }
+        if shuffles != self.shuffles {
+            return false;
+        }
+        *piles = next;
+        true
     }
 }

@@ -1,7 +1,7 @@
 //! Collection navigation, click pairing, undo and per-variant records.
 use super::*;
 use std::collections::HashMap;
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(in crate::ui) enum Command {
     Open(String, u32),
     /// Deal this seed, or the current one again.
@@ -11,6 +11,9 @@ pub(in crate::ui) enum Command {
     Click(f64, f64),
     Button(usize),
     Undo,
+    Hint,
+    Orient(bool),
+    Drag((f64, f64), (f64, f64)),
 }
 pub(crate) struct Engine {
     pub history: Value,
@@ -23,6 +26,8 @@ pub struct Hand {
     pub selection: Option<(usize, Vec<Move>)>,
     pub offer: Option<(Move, Vec<Move>)>,
     recorded: bool,
+    pub hint: Option<usize>,
+    journal: Vec<(bool, Command)>,
 }
 impl Engine {
     pub fn new(history: Value) -> Self {
@@ -31,6 +36,35 @@ impl Engine {
             hands: HashMap::new(),
             active: "",
         }
+    }
+    pub fn drag_ids(&self, at: (f64, f64)) -> Vec<usize> {
+        let Some(hand) = self.hands.get(self.active) else {
+            return vec![];
+        };
+        let t = &hand.t;
+        if t.done()
+            || t.automatic_game()
+            || matches!(t.id(), "pickup" | "pokersquares" | "concentration")
+        {
+            return vec![];
+        }
+        let Some((p, Some(i))) = t.hit_test(at.0, at.1) else {
+            return vec![];
+        };
+        if !t.cards[p][i].up {
+            return vec![];
+        }
+        if let Some(m) = t
+            .legal()
+            .iter()
+            .find(|m| m.from == p && (t.id() == "accordion" || i + m.n == t.len(p)))
+        {
+            return t.cards[p][t.len(p) - m.n..].iter().map(|c| c.id).collect();
+        }
+        vec![]
+    }
+    pub fn has_hand(&self, id: &str) -> bool {
+        self.hands.contains_key(id)
     }
     pub fn catalog(&self) -> Vec<(String, String)> {
         GAMES
@@ -57,6 +91,16 @@ impl Engine {
                 .or_insert_with(|| Hand::new(g, i64::from(*seed), opt));
         }
         let hand = self.hands.get_mut(self.active).ok_or("Open a game first")?;
+        let portrait = hand.t.portrait;
+        if !matches!(msg, Command::Hint | Command::Orient(_)) {
+            hand.hint = None;
+        }
+        if matches!(
+            msg,
+            Command::Click(..) | Command::Drag(..) | Command::Undo | Command::Button(_)
+        ) {
+            hand.journal.push((portrait, msg.clone()));
+        }
         let t = &hand.t;
         match msg {
             Command::Open(..) => {}
@@ -67,9 +111,19 @@ impl Engine {
                     o.choices.get(next).ok_or("No such variant")?.1.clone();
                 *hand = Hand::new(t.g, t.seed, next);
             }
+            Command::Orient(portrait) => hand.t.portrait = portrait,
+            Command::Hint => {
+                if !t.done() {
+                    hand.hint = Some(hand.hint.map_or(0, |i| i.wrapping_add(1)));
+                }
+            }
+            Command::Drag(start, end) => hand.drag(start, end),
             Command::Undo => hand.undo(),
             Command::Click(x, y) => hand.click(x, y),
             Command::Button(i) => hand.press(i),
+        }
+        if !matches!(msg, Command::Orient(_)) {
+            hand.t.portrait = portrait;
         }
         let t = &hand.t;
         let mut key = t.id().to_owned();
@@ -97,6 +151,8 @@ impl Hand {
             selection: None,
             offer: None,
             recorded: false,
+            hint: None,
+            journal: Vec::new(),
         }
     }
     fn undo(&mut self) {
@@ -274,5 +330,128 @@ impl Table {
             cs.iter()
                 .all(|&c| left.accepts_card(i, a.to, c) == right.accepts_card(i, b.to, c))
         })
+    }
+}
+
+impl Hand {
+    fn drag(&mut self, start: (f64, f64), end: (f64, f64)) {
+        let t = &self.t;
+        if t.done()
+            || t.automatic_game()
+            || matches!(t.id(), "pickup" | "concentration" | "pokersquares")
+        {
+            return;
+        }
+        let (Some((from, Some(i))), Some((to, _))) =
+            (t.hit_test(start.0, start.1), t.hit_test(end.0, end.1))
+        else {
+            return;
+        };
+        if let Some(m) = t.legal().into_iter().find(|m| {
+            m.from == from && m.to == to && (t.id() == "accordion" || i + m.n == t.len(from))
+        }) {
+            self.undo.push(t.clone());
+            self.offer = None;
+            self.selection = None;
+            self.t.note.clear();
+            self.t.play(m);
+        } else {
+            self.t.note = "That move isn't allowed.".into();
+        }
+    }
+
+    /// Advice is read-only. Only refer to visible cards and enabled actions.
+    pub fn suggestion(
+        &self,
+        index: usize,
+        marks: &mut Vec<(usize, usize, &'static str)>,
+    ) -> String {
+        let t = &self.t;
+        if t.automatic_game() || matches!(t.id(), "pickup" | "pokersquares" | "concentration") {
+            return match t.id(){
+                "concentration"=>"Turn over two cards of the same rank and color. Remember their positions.".into(),
+                "pokersquares"=>"Place the next card in an empty square. Try to keep a row or column in one suit.".into(),
+                "pickup" if t.opt==1=>format!("Pick up {}.",t.next_card().unwrap().label()),
+                "pickup"=>"Tap any uncovered card to collect it.".into(),
+                _=>"Tap the table to turn the next card.".into()
+            };
+        }
+        let mut moves = self
+            .selection
+            .as_ref()
+            .map_or_else(|| t.legal(), |(_, ms)| ms.clone());
+        moves.sort_by_key(|m| {
+            let reveal = t
+                .len(m.from)
+                .checked_sub(m.n + 1)
+                .is_some_and(|i| !t.cards[m.from][i].up);
+            (!reveal, t.kind(m.to) != "foundation", t.priority(*m))
+        });
+        if !moves.is_empty() {
+            t.rank_streaks(&mut moves);
+            let m = moves[index % moves.len()];
+            marks.clear();
+            marks.push((m.from, m.n, "m-chosen"));
+            marks.push((m.to, 1, "m-option"));
+            let card = t.first(m);
+            let label = if card.up {
+                card.label()
+            } else {
+                "the marked card".into()
+            };
+            return if t.id() == "pyramid" && card.r != 13 {
+                format!("Pair {label} with the outlined card to make 13.")
+            } else if t
+                .len(m.from)
+                .checked_sub(m.n + 1)
+                .is_some_and(|i| !t.cards[m.from][i].up)
+            {
+                format!("Move {label} to the blue outline to uncover a card.")
+            } else if t.kind(m.to) == "foundation" {
+                format!("Move {label} to the outlined foundation.")
+            } else if m.n > 1 {
+                format!("Move the run starting at {label} to the blue outline.")
+            } else {
+                format!("Move {label} to the blue outline.")
+            };
+        }
+        if let Some((_, label)) = t.g.buttons.iter().enumerate().find(|(i, _)| t.enabled(*i)) {
+            return format!("Try {label}.");
+        }
+        "No useful hint found. Try Undo.".into()
+    }
+}
+
+// Replay only player input against a fresh deal, never saved UI hints or statistics.
+type Saved = (i64, usize, bool, Vec<(bool, Command)>);
+impl Engine {
+    pub fn saved(&self) -> Option<(&'static str, String)> {
+        let h = self.hands.get(self.active)?;
+        Some((
+            self.active,
+            serde_json::to_string(&(h.t.seed, h.t.opt, h.recorded, &h.journal)).ok()?,
+        ))
+    }
+    pub fn restore(&mut self, id: &str, raw: &str) -> Option<()> {
+        let g = GAMES.iter().find(|g| g.id == id)?;
+        let (seed, opt, recorded, entries) = serde_json::from_str::<Saved>(raw).ok()?;
+        if opt >= g.options.first().map_or(1, |o| o.choices.len()) || entries.len() > 20000 {
+            return None;
+        }
+        let mut h = Hand::new(g, seed, opt);
+        for &(portrait, ref action) in &entries {
+            h.t.portrait = portrait;
+            match *action {
+                Command::Click(x, y) => h.click(x, y),
+                Command::Button(i) if i < g.buttons.len() => h.press(i),
+                Command::Drag(a, b) => h.drag(a, b),
+                Command::Undo => h.undo(),
+                _ => return None,
+            }
+        }
+        h.journal = entries;
+        h.recorded = recorded;
+        self.hands.insert(&g.id, h);
+        Some(())
     }
 }

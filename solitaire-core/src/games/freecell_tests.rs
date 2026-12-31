@@ -111,103 +111,46 @@ fn single_click_run_moves_to_leftmost_legal_cascade() {
     assert_eq!(m.take, 2);
 }
 
-// Rects at which each of the three candidate arrangements wins
-// (8/12/10-column budgets 4.0/3.2/3.2):
-//   TopRow      — tall portrait rect.
-//   SideColumns — very wide, short rect (12- and 10-col sides tie on
-//                 height; tie-break keeps the 2x2 layout).
-//   SideStacked — moderately wide rect (10 cols beats 12 on width).
-const TOPROW_RECT: Rect = Rect::new(0.0, 0.0, 390.0, 800.0);
-const SIDECOL_RECT: Rect = Rect::new(0.0, 0.0, 2000.0, 500.0);
-const STACKED_RECT: Rect = Rect::new(0.0, 0.0, 1600.0, 700.0);
-
 #[test]
-fn side_columns_2x2_wins_on_wide_short_rect() {
-    let rules = FreeCell::new();
-    let slots = rules.pile_layout(SIDECOL_RECT);
-    let side = crate::games::fit_cards(SIDECOL_RECT, 12, 10.0, 12.0, 3.2);
-    let eq = |a: f64, b: f64| (a - b).abs() < 1e-9;
-    assert!(eq(slots[CELL_FIRST as usize].card_h, side.card_h));
-    // Free cells: 2x2 grid across columns 0 AND 1.
-    for i in 0..4u8 {
-        let c = &slots[(CELL_FIRST + i) as usize];
-        assert!(eq(c.origin_x, side.left + (i % 2) as f64 * side.col_pitch));
-        assert!(eq(
-            c.origin_y,
-            side.top_row_origin_y - (i / 2) as f64 * side.row_pitch
-        ));
-    }
-    // Cascades: columns 2..=9, full playfield height.
-    for i in 0..8u8 {
-        let t = &slots[(CASCADE_FIRST + i) as usize];
-        assert!(eq(t.origin_x, side.left + (2 + i) as f64 * side.col_pitch));
-        assert!(eq(t.origin_y, side.top_row_origin_y));
-    }
-    // Foundations: 2x2 grid across columns 10 AND 11.
-    for i in 0..4u8 {
-        let f = &slots[(FOUND_FIRST + i) as usize];
-        assert!(eq(
-            f.origin_x,
-            side.left + (10 + i % 2) as f64 * side.col_pitch
-        ));
-    }
-    // cell[1] / found[1] step sideways — distinguishes 2x2 from
-    // stacked.
-    assert!(slots[(CELL_FIRST + 1) as usize].origin_x > slots[CELL_FIRST as usize].origin_x);
-    assert!(slots[(FOUND_FIRST + 1) as usize].origin_x > slots[FOUND_FIRST as usize].origin_x);
-}
-
-#[test]
-fn side_stacked_wins_on_moderately_wide_rect() {
-    let rules = FreeCell::new();
-    let slots = rules.pile_layout(STACKED_RECT);
-    let fit = crate::games::fit_cards(STACKED_RECT, 10, 10.0, 12.0, 3.2);
-    let eq = |a: f64, b: f64| (a - b).abs() < 1e-9;
-    let top = crate::games::fit_cards(STACKED_RECT, 8, 10.0, 12.0, 4.0);
-    let side2x2 = crate::games::fit_cards(STACKED_RECT, 12, 10.0, 12.0, 3.2);
-    assert!(fit.card_h > top.card_h && fit.card_h > side2x2.card_h);
-    assert!(eq(slots[CELL_FIRST as usize].card_h, fit.card_h));
-    // Cells share column 0 and foundations column 9, both stepping
-    // DOWN. RE-PINNED: the step spreads across the column height but is
-    // now clamped to [0.28·card_h floor, READABLE_STACK_STEP·card_h cap]
-    // so a stacked group stays compact at the column top instead of
-    // spreading into a ladder. This tall column spreads to the cap.
-    let min_step = fit.card_h * STACKED_STEP;
-    let cap = fit.card_h * crate::games::READABLE_STACK_STEP;
-    let step = ((STACKED_RECT.height - fit.card_h) / 3.0).clamp(min_step, cap);
-    assert!(step > min_step, "tall column must spread past the floor");
-    for i in 0..4u8 {
-        let c = &slots[(CELL_FIRST + i) as usize];
-        assert!(eq(c.origin_x, fit.left));
-        assert!(eq(c.origin_y, fit.top_row_origin_y - i as f64 * step));
-        // Only the first (lowest-id) cell of the group paints a
-        // placeholder; the rest hide it so the column is one socket.
-        assert_eq!(c.show_empty_slot, i == 0, "cell {i} show_empty_slot");
-    }
-    // Foundations all share column 9, same stacking.
-    for i in 0..4u8 {
-        let f = &slots[(FOUND_FIRST + i) as usize];
-        assert!(eq(f.origin_x, fit.left + 9.0 * fit.col_pitch));
-        assert!(eq(f.origin_y, fit.top_row_origin_y - i as f64 * step));
-        // Same rule for the foundation group: first slot only.
-        assert_eq!(f.show_empty_slot, i == 0, "foundation {i} show_empty_slot");
-    }
-    // Cascades: columns 1..=8, full playfield height.
-    for i in 0..8u8 {
-        let t = &slots[(CASCADE_FIRST + i) as usize];
-        assert!(eq(t.origin_x, fit.left + (1 + i) as f64 * fit.col_pitch));
-        assert!(eq(t.origin_y, fit.top_row_origin_y));
-    }
-}
-
-#[test]
-fn pile_ids_and_counts_stable_across_all_arrangements() {
-    let rules = FreeCell::new();
-    for rect in [TOPROW_RECT, SIDECOL_RECT, STACKED_RECT] {
-        let slots = rules.pile_layout(rect);
-        assert_eq!(slots.len(), 16, "16 piles regardless of arrangement");
-        for (i, s) in slots.iter().enumerate() {
-            assert_eq!(s.id as usize, i, "ids stay contiguous 0..16 on {rect:?}");
+fn all_eight_top_slots_stay_visible_above_their_cascades() {
+    for (width, height) in [
+        (1488., 750.),
+        (1600., 700.),
+        (2000., 500.),
+        (820., 310.),
+        (390., 800.),
+    ] {
+        let rect = Rect::new(12., 12., width, height);
+        let slots = FreeCell::new().pile_layout(rect);
+        assert_eq!(slots.len(), 16);
+        for (i, slot) in slots.iter().enumerate() {
+            assert_eq!(slot.id as usize, i);
+        }
+        for i in 0..N_CASCADES {
+            let slot = &slots[i];
+            let cascade = &slots[CASCADE_FIRST as usize + i];
+            assert_eq!(
+                slot.kind,
+                if i < 4 {
+                    PileKind::Cell
+                } else {
+                    PileKind::Foundation
+                }
+            );
+            assert!(slot.show_empty_slot);
+            assert_eq!(slot.origin_y, slots[0].origin_y);
+            if i > 0 {
+                assert!(slot.origin_x > slots[i - 1].origin_x + slots[i - 1].card_w);
+            }
+            if i == 0 || i == 7 {
+                assert_eq!(cascade.origin_x, slot.origin_x);
+            }
+            if i == 4 {
+                let gap = slot.origin_x - slots[3].origin_x - slot.card_w;
+                let gutter = cascade.origin_x - slots[11].origin_x - cascade.card_w;
+                assert!(gap > 2.0 * gutter);
+            }
+            assert!(cascade.origin_y + cascade.card_h < slot.origin_y);
         }
     }
 }
@@ -226,7 +169,10 @@ fn tall_rect_keeps_top_row_layout() {
     // the top row; cascades one row-pitch below at column 0.
     assert!(eq(slots[CELL_FIRST as usize].origin_x, 0.0));
     assert!(eq(slots[CELL_FIRST as usize].origin_y, 800.0 - card_h));
-    assert!(eq(slots[FOUND_FIRST as usize].origin_x, 4.0 * col_pitch));
+    assert!(eq(
+        slots[FOUND_FIRST as usize].origin_x,
+        4.0 * col_pitch + 4.8
+    ));
     assert!(eq(slots[FOUND_FIRST as usize].origin_y, 800.0 - card_h));
     assert!(eq(slots[CASCADE_FIRST as usize].origin_x, 0.0));
     assert!(eq(
@@ -242,7 +188,8 @@ fn portrait_rect_scales_cascade_fans() {
     let slots = rules.pile_layout(rect);
     let scale = slots[CASCADE_FIRST as usize].fan_scale;
     assert!(scale > 1.0, "portrait rect must stretch cascade fans");
-    assert!(scale <= 2.0);
+    let step = scale * slots[CASCADE_FIRST as usize].card_h * crate::piles::FAN_DOWN_FACE_UP;
+    assert!(step >= 35.9, "phone tap target is only {step} high");
     for i in 0..N_CASCADES as u8 {
         assert_eq!(slots[(CASCADE_FIRST + i) as usize].fan_scale, scale);
     }
@@ -266,16 +213,14 @@ fn portrait_rect_scales_cascade_fans() {
 }
 
 #[test]
-fn height_bound_rect_keeps_default_fan_scale() {
+fn wide_desktop_keeps_corner_indices_visible() {
     let rules = FreeCell::new();
-    // Wide, short rect → height binds for the winning arrangement,
-    // leaving no vertical slack to stretch fans into.
     let slots = rules.pile_layout(Rect::new(0.0, 0.0, 2000.0, 500.0));
     for i in 0..N_CASCADES as u8 {
         let s = slots[(CASCADE_FIRST + i) as usize].fan_scale;
         assert!(
-            (s - 1.0).abs() < 1e-9,
-            "height-bound fit must not stretch fans, got {s}"
+            s * crate::piles::FAN_DOWN_FACE_UP >= 0.24,
+            "the corner suit must remain visible"
         );
     }
 }
@@ -333,7 +278,7 @@ fn multi_card_move_limited_by_empty_cells() {
 #[test]
 fn initial_deal_fits_uncompressed_on_phone_rects() {
     // Deepest fresh cascade is 7 all-face-up cards: 1 + 6·0.176 =
-    // 2.06 card-heights, under the 3.2-card side budget → no fan
+    // 2.06 card-heights, under the 3-card cascade budget → no fan
     // compression on turn one, either orientation.
     for rect in [
         Rect::new(0.0, 0.0, 908.0, 358.0),
@@ -351,4 +296,42 @@ fn initial_deal_fits_uncompressed_on_phone_rects() {
             );
         }
     }
+}
+
+#[test]
+fn exposing_an_ace_promotes_a_waiting_two_as_one_turn() {
+    let mut hand = GameSession::new(FreeCell::new(), 42);
+    for p in hand.piles.iter_mut() {
+        p.cards.clear();
+    }
+    let heart = |rank| Card::new(Suit::Hearts, rank).face_up();
+    hand.piles.get_mut(CASCADE_FIRST).cards =
+        vec![heart(Rank::Three), heart(Rank::Ace), heart(Rank::King)];
+    hand.piles.get_mut(CELL_FIRST).cards.push(heart(Rank::Two));
+    hand.piles
+        .get_mut(CASCADE_LAST)
+        .cards
+        .push(Card::new(Suit::Spades, Rank::Two).face_up());
+    assert!(hand.rules.after_move(&hand.piles).is_none());
+    let before = hand.piles.clone();
+    let records = hand
+        .try_apply_recording(Move::simple(CASCADE_FIRST, 1, CELL_LAST))
+        .unwrap();
+    assert_eq!(records.len(), 3);
+    assert!(records[1..].iter().all(|r| r.is_auto));
+    assert_eq!(
+        hand.piles.get(FOUND_FIRST).cards,
+        [heart(Rank::Ace), heart(Rank::Two)]
+    );
+    assert_eq!(
+        hand.piles.get(CASCADE_FIRST).top(),
+        Some(&heart(Rank::Three))
+    );
+    assert!(hand.piles.get(CELL_FIRST).is_empty());
+    assert_eq!(hand.piles.get(CASCADE_LAST).len(), 1);
+    assert!(hand.try_undo());
+    for p in before.iter() {
+        assert_eq!(p.cards, hand.piles.get(p.id).cards);
+    }
+    assert!(!hand.try_undo());
 }

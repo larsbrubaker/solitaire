@@ -10,6 +10,10 @@ use crate::piles::{PileId, PileSet};
 use crate::session::{AppliedMoveRecord, GameSession, Move};
 
 pub trait DynGameSession {
+    fn history(&self) -> &crate::session::UndoStack;
+    fn restore(&mut self, history: crate::session::UndoStack) -> bool;
+    /// Settle a fresh or restored FreeCell deal before the first player input.
+    fn settle_opening(&mut self) -> Vec<AppliedMoveRecord>;
     fn try_apply(&mut self, m: Move) -> bool;
     fn try_apply_recording(&mut self, m: Move) -> Option<Vec<AppliedMoveRecord>>;
     /// Apply a batch of moves as a single undo unit. Used for stock
@@ -52,6 +56,37 @@ pub trait DynGameSession {
 }
 
 impl<R: GameRules> DynGameSession for GameSession<R> {
+    fn history(&self) -> &crate::session::UndoStack {
+        &self.undo
+    }
+    fn restore(&mut self, history: crate::session::UndoStack) -> bool {
+        if !history.replay(&mut self.piles) {
+            return false;
+        }
+        self.undo = history;
+        true
+    }
+    fn settle_opening(&mut self) -> Vec<AppliedMoveRecord> {
+        let mut records = Vec::new();
+        while let Some(m) = self.rules.after_move(&self.piles) {
+            let before = self.piles.clone();
+            crate::session::apply_move(&mut self.piles, &m);
+            if self.undo.is_empty() {
+                self.undo.opening.push(m);
+            } else {
+                // An older hand may have stopped with a low card exposed.
+                // Group its promotion with the last move already on file.
+                self.undo.push_auto(m);
+            }
+            records.push(AppliedMoveRecord {
+                m,
+                before,
+                after: self.piles.clone(),
+                is_auto: true,
+            });
+        }
+        records
+    }
     fn try_apply(&mut self, m: Move) -> bool {
         GameSession::try_apply(self, m)
     }

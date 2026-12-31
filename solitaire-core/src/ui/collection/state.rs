@@ -16,12 +16,17 @@ pub(in crate::ui) struct CollectionState {
     /// keeps every hand, so leaving a game never loses it.
     pub board: Option<Board>,
     /// The hand on the table was won there, rather than opened already won.
+    pub motion: Option<super::motion::Motion>,
     pub celebrate: bool,
-    /// Page of the game list.
-    pub page: usize,
 }
 
 impl CollectionState {
+    pub fn drag_ids(&self, p: (f64, f64)) -> Vec<usize> {
+        self.engine.drag_ids(p)
+    }
+    pub fn has_hand(&self, id: &str) -> bool {
+        self.engine.has_hand(id)
+    }
     pub fn new() -> Self {
         let saved = platform::storage_load(STORAGE)
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
@@ -33,8 +38,8 @@ impl CollectionState {
             engine,
             games,
             board: None,
+            motion: None,
             celebrate: false,
-            page: 0,
         }
     }
 
@@ -42,6 +47,11 @@ impl CollectionState {
     /// first deal.
     pub fn open(&mut self, index: usize) -> Result<(), String> {
         let id = self.games.get(index).ok_or("Unknown game")?.0.clone();
+        if !self.engine.has_hand(&id) {
+            if let Some(saved) = platform::storage_load(&format!("marlin-v1-{id}")) {
+                self.engine.restore(&id, &saved);
+            }
+        }
         self.send(Command::Open(id, new_seed()))
     }
 
@@ -49,7 +59,22 @@ impl CollectionState {
         let variant = matches!(command, Command::Variant(_));
         let opened = matches!(command, Command::Open(..));
         let was_won = self.board.as_ref().is_some_and(|b| b.won);
+        let animate = matches!(
+            command,
+            Command::Click(..) | Command::Drag(..) | Command::Button(_) | Command::Undo
+        );
+        let persist = !matches!(command, Command::Hint | Command::Orient(_));
         let board = self.engine.send(command)?;
+        if persist {
+            if let Some((id, raw)) = self.engine.saved() {
+                platform::storage_save(&format!("marlin-v1-{id}"), &raw);
+            }
+        }
+        self.motion = self
+            .board
+            .as_ref()
+            .filter(|_| animate)
+            .and_then(|old| super::motion::Motion::between(old, &board));
         self.celebrate = board.won && !opened && (self.celebrate || !was_won);
         if board.done || variant {
             platform::storage_save(STORAGE, &self.engine.history.to_string());

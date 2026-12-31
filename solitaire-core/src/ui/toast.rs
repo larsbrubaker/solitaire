@@ -40,7 +40,7 @@ pub fn paint_toast(
     ctx.set_font(font.clone());
     ctx.set_font_size(20.0);
     let m = ctx.measure_text(msg);
-    let tw = m.map(|t| t.width).unwrap_or(220.0) + pad * 2.0;
+    let tw = (m.map(|t| t.width).unwrap_or(220.0) + pad * 2.0).min(width);
     let th = 40.0;
     let x = origin_x + (width - tw) / 2.0;
     let y = origin_y;
@@ -50,7 +50,14 @@ pub fn paint_toast(
     ctx.set_fill_color(TOAST_BG);
     ctx.fill();
     ctx.set_fill_color(TOAST_TEXT);
-    ctx.fill_text(msg, x + pad, y + (th - 20.0) / 2.0);
+    super::theme::label(
+        ctx,
+        agg_gui::geometry::Rect::new(x + pad, y, tw - pad * 2., th),
+        msg,
+        18.,
+        TOAST_TEXT,
+        true,
+    );
     ctx.set_global_alpha(1.0);
 }
 

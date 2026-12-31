@@ -9,9 +9,9 @@ use agg_gui::geometry::Rect;
 use agg_gui::text::Font;
 
 pub(in crate::ui) fn paint_win_banner(ctx: &mut dyn DrawCtx, font: &Arc<Font>, rect: Rect) {
-    use agg_gui::color::Color;
-    let bg = Color::from_rgba8(0x10, 0x10, 0x10, 0xc8);
-    let fg = Color::from_rgb8(0xff, 0xd7, 0x00);
+    use crate::ui::theme;
+    let bg = theme::PINE;
+    let fg = theme::GOLD;
     let pad = 30.0;
     let label = "You Won!";
     ctx.set_font(font.clone());
@@ -27,6 +27,11 @@ pub(in crate::ui) fn paint_win_banner(ctx: &mut dyn DrawCtx, font: &Arc<Font>, r
     ctx.rounded_rect(bx, by, bw, bh, 14.0);
     ctx.set_fill_color(bg);
     ctx.fill();
+    ctx.begin_path();
+    ctx.rounded_rect(bx, by, bw, bh, 14.0);
+    ctx.set_stroke_color(theme::GOLD);
+    ctx.set_line_width(2.0);
+    ctx.stroke();
     ctx.set_fill_color(fg);
     if let Some(metrics) = m {
         ctx.fill_text(label, bx + pad, by + metrics.centered_baseline_y(bh));
@@ -37,10 +42,10 @@ pub(in crate::ui) fn paint_win_banner(ctx: &mut dyn DrawCtx, font: &Arc<Font>, r
 /// slot" prompt. Painted near the top of the playfield, similar in
 /// style to the C# original's instruction banner.
 pub(super) fn paint_moms_prompt(ctx: &mut dyn DrawCtx, font: &Arc<Font>, rect: Rect, label: &str) {
-    use agg_gui::color::Color;
-    let bg = Color::from_rgba8(0xf8, 0x89, 0x78, 0xf0);
-    let border = Color::from_rgb8(0x20, 0x20, 0x20);
-    let fg = Color::from_rgb8(0x10, 0x10, 0x10);
+    use crate::ui::theme;
+    let bg = theme::GOLD;
+    let border = theme::PINE;
+    let fg = theme::INK;
     let pad_x = 18.0;
     let bh = 32.0;
     let font_size = 16.0;
