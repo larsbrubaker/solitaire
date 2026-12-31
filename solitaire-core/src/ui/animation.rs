@@ -156,29 +156,33 @@ pub fn animated_quad(anim: &CardAnim) -> AnimQuad {
     let dist = (dx * dx + dy * dy).sqrt();
     let arc = (t * std::f64::consts::PI).sin() * dist * 0.12;
 
-    let cx = x_base + anim.card_w / 2.0;
-    let cy = y_base + anim.card_h / 2.0 + arc;
-    let half_w = anim.card_w / 2.0;
-    let half_h = anim.card_h / 2.0;
+    AnimQuad {
+        corners: project_card(
+            (x_base + anim.card_w / 2., y_base + anim.card_h / 2. + arc),
+            anim.card_w,
+            anim.card_h,
+            if anim.flip { t } else { 0. },
+        ),
+        show_front: if anim.flip {
+            (t >= 0.5) == anim.card.face_up
+        } else {
+            anim.card.face_up
+        },
+    }
+}
 
-    let angle = if anim.flip {
-        t * std::f64::consts::PI
-    } else {
-        0.0
-    };
-    let show_front = if anim.flip {
-        t >= 0.5
-    } else {
-        anim.card.face_up
-    };
-
+/// Shared perspective flip for both engines. The caller chooses the face at mid-turn.
+pub(super) fn project_card((cx, cy): (f64, f64), w: f64, h: f64, turn: f64) -> [(f64, f64); 4] {
+    let half_w = w / 2.;
+    let half_h = h / 2.;
+    let angle = turn * std::f64::consts::PI;
     // 3-D projection: each corner sits at (±half_w, ±half_h, 0) in
     // card-local space. Rotate around the Y axis by `angle`, then
     // divide x/y by (1 - z / focal) for a perspective foreshortening.
     // Focal length is the rendered card-height — strong enough that
     // a near-edge view shows real trapezoidal distortion, weak enough
     // that the face-on extremes still read as a near-rectangle.
-    let focal = anim.card_h * 4.0;
+    let focal = h * 4.0;
     let cos_a = angle.cos();
     let sin_a = angle.sin();
     let project = |lx: f64, ly: f64| -> (f64, f64) {
@@ -202,7 +206,7 @@ pub fn animated_quad(anim: &CardAnim) -> AnimQuad {
     // texel→corner mapping so each texel lands on the screen side it
     // belongs to (same trick `animated_deck_faces` uses for its
     // Bottom face).
-    let corners = if cos_a >= 0.0 {
+    if cos_a >= 0.0 {
         [
             project(-half_w, -half_h),
             project(half_w, -half_h),
@@ -216,10 +220,6 @@ pub fn animated_quad(anim: &CardAnim) -> AnimQuad {
             project(-half_w, half_h),
             project(half_w, half_h),
         ]
-    };
-    AnimQuad {
-        corners,
-        show_front,
     }
 }
 

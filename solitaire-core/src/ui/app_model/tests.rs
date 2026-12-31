@@ -157,26 +157,18 @@ fn main_menu_request_on_fresh_game_skips_confirmation() {
 }
 
 #[test]
-fn main_menu_request_after_move_requires_confirmation() {
+fn library_preserves_hand_and_undo() {
     let _guard = install_test_storage();
-    let mut model = AppModel::new();
-    model.start_game_with_seed(GameKind::Spider, 456);
-    apply_spider_stock_deal(&mut model);
-
-    model.request_main_menu();
-
-    assert_eq!(model.confirm, Some(ConfirmAction::MainMenu));
-    assert_eq!(model.screen, Screen::Game);
-    assert!(model.session.is_some());
-
-    model.cancel_pending_action();
-    assert_eq!(model.confirm, None);
-    assert_eq!(model.screen, Screen::Game);
-
-    model.request_main_menu();
-    model.confirm_pending_action();
-    assert_eq!(model.screen, Screen::Title);
-    assert!(model.session.is_none());
+    let mut m = AppModel::new();
+    m.start_game_with_seed(GameKind::Spider, 456);
+    apply_spider_stock_deal(&mut m);
+    m.request_main_menu();
+    assert_eq!(m.screen, Screen::Title);
+    assert_eq!(m.confirm, None);
+    m.resume(GameKind::Spider);
+    assert!(m.session.as_ref().unwrap().has_moves());
+    m.undo();
+    assert!(!m.session.as_ref().unwrap().has_moves());
 }
 
 #[test]
@@ -329,13 +321,13 @@ fn show_spider_hint_sets_deal_toast_when_only_stock_left() {
 }
 
 #[test]
-fn show_hint_does_nothing_for_moms_solitaire() {
+fn moms_hint_is_opt_in() {
     let _guard = install_test_storage();
     let mut model = AppModel::new();
     model.start_game_with_seed(GameKind::MomsSolitaire, 1);
-    model.show_hint();
     assert!(model.spider_hint.is_none());
-    assert!(model.toast.is_none());
+    model.show_hint();
+    assert!(model.spider_hint.is_some() || model.toast.is_some());
 }
 
 #[test]
@@ -646,4 +638,106 @@ fn a_new_suit_count_deals_from_its_own_winnable_list() {
 fn clock_fallback_seeds_are_distinct() {
     let seeds: std::collections::HashSet<u64> = (0..2000).map(|_| clock_seed()).collect();
     assert_eq!(seeds.len(), 2000);
+}
+
+#[test]
+fn both_klondikes_resume_after_reload_with_distinct_undo_and_no_hint() {
+    let _guard = install_test_storage();
+    let mut m = AppModel::new();
+    m.start_game_with_seed(GameKind::Klondike, 42);
+    let s = m.session.as_mut().unwrap();
+    let moves = s.on_pile_click(crate::games::klondike::KLONDIKE_STOCK);
+    assert!(s.try_apply_batch(moves));
+    m.show_hint();
+    m.request_main_menu();
+    let i = m
+        .collection
+        .as_ref()
+        .unwrap()
+        .games
+        .iter()
+        .position(|g| g.0 == "klondike")
+        .unwrap();
+    m.open_collection_game(i);
+    m.send_collection(Command::Deal(Some(43120)));
+    m.send_collection(Command::Orient(true));
+    m.send_collection(Command::Button(0));
+    let before = m.collection_board().unwrap().cards.clone();
+    m.show_hint();
+    let mut m = AppModel::new();
+    m.resume(GameKind::Klondike);
+    assert_eq!(m.session.as_ref().unwrap().seed(), 42);
+    assert!(m.spider_hint.is_none());
+    assert!(m.session.as_ref().unwrap().has_moves());
+    m.undo();
+    assert!(!m.session.as_ref().unwrap().has_moves());
+    m.request_main_menu();
+    m.open_collection_game(i);
+    assert_eq!(m.collection_board().unwrap().cards, before);
+    assert_eq!(m.collection_board().unwrap().undo, 1);
+    assert!(m.collection_board().unwrap().rings.is_empty());
+    m.undo();
+    assert_eq!(m.collection_board().unwrap().undo, 0);
+}
+
+#[test]
+fn freecell_opens_with_low_cards_up_and_resumes_the_same_hand() {
+    use crate::games::GameRules;
+    use crate::session::Move;
+    let _guard = install_test_storage();
+    let mut m = AppModel::new();
+    m.freecell_auto_finish = false;
+    m.freecell_winnable_only = true;
+    let cards = |m: &AppModel| {
+        m.session
+            .as_ref()
+            .unwrap()
+            .piles()
+            .iter()
+            .map(|p| p.cards.clone())
+            .collect::<Vec<_>>()
+    };
+    for seed in 1..=100 {
+        m.start_game_with_seed(GameKind::FreeCell, seed);
+        if !m.opening_motion.is_empty() {
+            break;
+        }
+    }
+    assert!(!m.opening_motion.is_empty());
+    let initial = cards(&m);
+    let s = m.session.as_mut().unwrap();
+    assert!(!s.has_moves());
+    assert!(FreeCell::new().after_move(s.piles()).is_none());
+    assert!(s.try_apply(Move::simple(8, 1, 0)));
+    let moved = cards(&m);
+    m.save_hand();
+    let mut restored = AppModel::new();
+    restored.freecell_winnable_only = true;
+    restored.resume(GameKind::FreeCell);
+    assert_eq!(cards(&restored), moved);
+    restored.undo();
+    assert_eq!(cards(&restored), initial);
+    assert!(!restored.session.as_ref().unwrap().has_moves());
+}
+
+#[test]
+fn freecell_promotes_exposed_cards_when_loading_a_pre_automation_hand() {
+    use crate::games::GameRules;
+    let _guard = install_test_storage();
+    let seed = (1..=100)
+        .find(|&n| {
+            let hand = GameSession::new(FreeCell::with_ms_game_number(n), n.into());
+            hand.rules.after_move(&hand.piles).is_some()
+        })
+        .unwrap();
+    let saved = serde_json::json!([seed,"true",{"history":[],"shuffles":0},false]);
+    crate::platform::storage_save("classic-v1-freecell", &saved.to_string());
+    let mut model = AppModel::new();
+    model.freecell_winnable_only = true;
+    model.resume(GameKind::FreeCell);
+    let hand = model.session.as_ref().unwrap();
+    assert_eq!(hand.seed(), u64::from(seed));
+    assert!(!model.opening_motion.is_empty());
+    assert!(!hand.has_moves());
+    assert!(FreeCell::new().after_move(hand.piles()).is_none());
 }

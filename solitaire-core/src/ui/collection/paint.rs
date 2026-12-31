@@ -1,16 +1,9 @@
 //! Paints the game list and the table onto the shared felt.
-use super::{
-    list::{Hit, ListLayout},
-    status_text, Board, Collection,
-};
+use super::{status_text, Board, Collection};
 use crate::{
     cards::{Card, Rank, Suit},
     render::{paint_card_at, paint_empty_slot, CardSpriteAtlas},
-    ui::{
-        game_widget::banners::paint_win_banner,
-        title_widget::{paint_heading, paint_menu_button},
-        toast::paint_toast,
-    },
+    ui::{game_widget::banners::paint_win_banner, toast::paint_toast},
 };
 use agg_gui::{
     color::Color,
@@ -18,7 +11,7 @@ use agg_gui::{
     geometry::{Point, Rect},
 };
 
-const GOLD: Color = Color::from_rgb8(255, 215, 0);
+use crate::ui::theme::GOLD;
 const WHITE: Color = Color::from_rgb8(255, 255, 255);
 
 /// Kept clear beside a line of text, both sides together.
@@ -49,7 +42,7 @@ pub(super) struct TablePlace {
     x: f64,
     /// Top edge of the board; table coordinates run down from here.
     y: f64,
-    scale: f64,
+    pub(super) scale: f64,
     /// Status rows, top first. Their number depends on the window alone, so
     /// a longer message never moves the cards.
     status: Vec<Rect>,
@@ -64,16 +57,16 @@ impl TablePlace {
         } else if w >= 500. {
             2
         } else {
-            4
+            3
         };
         let font_size = if h < 420. {
             13.
-        } else if rows == 4 {
+        } else if rows == 3 {
             14.
         } else {
             16.
         };
-        let row_h = font_size + 4.;
+        let row_h = font_size + 3.;
         let status: Vec<_> = (0..rows)
             .map(|i| Rect::new(0., h - 2. - (i + 1) as f64 * row_h, w, row_h))
             .collect();
@@ -92,6 +85,9 @@ impl TablePlace {
     }
 
     /// A point in the window as table coordinates.
+    pub fn target(&self, x: f64, y: f64) -> Rect {
+        Rect::new(self.x + x * self.scale, self.y - y * self.scale, 0., 0.)
+    }
     pub fn to_table(&self, p: Point) -> (f64, f64) {
         ((p.x - self.x) / self.scale, (self.y - p.y) / self.scale)
     }
@@ -131,11 +127,31 @@ impl Collection {
                 place.paint_status(c, b);
                 self.sync_atlas(50. * place.scale);
                 if let Some(atlas) = &self.atlas {
-                    draw_table(c, b, atlas, place.x, place.y, place.scale);
+                    let motion = model
+                        .collection
+                        .as_ref()
+                        .and_then(|s| s.motion.as_ref())
+                        .filter(|m| !model.reduced_motion && m.active());
+                    let frame = if let Some((ids, delta)) = &self.drag {
+                        let mut still = Vec::new();
+                        let mut moving = Vec::new();
+                        for (&id, &mut_pose) in b.ids.iter().zip(&b.cards) {
+                            if id.is_some_and(|id| ids.contains(&id)) {
+                                let mut p = mut_pose;
+                                p.0 += delta.x / place.scale;
+                                p.1 -= delta.y / place.scale;
+                                moving.push((p, 0.));
+                            } else {
+                                still.push(mut_pose);
+                            }
+                        }
+                        Some((still, moving))
+                    } else {
+                        motion.map(|m| m.frame(b))
+                    };
+                    draw_table(c, b, atlas, place.x, place.y, place.scale, frame);
                 }
             }
-        } else if let Some(list) = self.list() {
-            self.draw_list(c, &list);
         }
         let area = chrome.playfield_rect;
         if won {
@@ -145,7 +161,8 @@ impl Collection {
             let y = area.y + area.height - 80.;
             paint_toast(c, &self.font, area.x, y, area.width, message, *started);
         }
-        self.celebration.paint(c, celebrate, area, seed);
+        self.celebration
+            .paint(c, celebrate && !model.reduced_motion, area, seed);
     }
 
     fn sync_atlas(&mut self, card_w: f64) {
@@ -155,54 +172,23 @@ impl Collection {
             .as_ref()
             .is_none_or(|a| a.card_w_logical != card_w || a.render_scale != dpr)
         {
-            let mut atlas = CardSpriteAtlas::build(&self.font, card_w, card_w * 1.4, dpr);
+            let mut atlas =
+                CardSpriteAtlas::build(&crate::ui::card_font(), card_w, card_w * 1.4, dpr);
             atlas.wide_touch = card_w < 80.;
             self.atlas = Some(atlas);
         }
     }
-
-    fn draw_list(&self, c: &mut dyn DrawCtx, list: &ListLayout) {
-        let model = self.model.borrow();
-        let Some(state) = &model.collection else {
-            return;
-        };
-        let title_size = (list.title.height * 0.72).min(52.);
-        paint_heading(
-            c,
-            &self.font,
-            "Marlin Eller\u{2019}s Solitaire",
-            list.title,
-            title_size,
-        );
-        // One size for every page, small enough for the longest name.
-        let mut size = 18.0_f64;
-        if let Some((cell, _)) = list.games.first() {
-            c.set_font_size(size);
-            let longest = state
-                .games
-                .iter()
-                .filter_map(|(_, name)| c.measure_text(name))
-                .fold(1., |w: f64, m| w.max(m.width));
-            size *= ((cell.width - 16.) / longest).min(1.);
-        }
-        for &(rect, game) in &list.games {
-            let hovered = self.hover == Some(Hit::Game(game));
-            paint_menu_button(c, &self.font, rect, &state.games[game].1, size, hovered);
-        }
-        if let Some((previous, number, next)) = list.pager {
-            let label = format!("{} / {}", list.page + 1, list.pages);
-            text(c, number, &label, 18., GOLD);
-            for (rect, label, hit) in [
-                (previous, "Previous", Hit::Previous),
-                (next, "Next", Hit::Next),
-            ] {
-                paint_menu_button(c, &self.font, rect, label, size, self.hover == Some(hit));
-            }
-        }
-    }
 }
 
-fn draw_table(c: &mut dyn DrawCtx, b: &Board, atlas: &CardSpriteAtlas, x: f64, y: f64, s: f64) {
+fn draw_table(
+    c: &mut dyn DrawCtx,
+    b: &Board,
+    atlas: &CardSpriteAtlas,
+    x: f64,
+    y: f64,
+    s: f64,
+    frame: Option<super::motion::Frame>,
+) {
     for (a, z, label, left) in &b.labels {
         let width = if *left {
             130.
@@ -222,7 +208,13 @@ fn draw_table(c: &mut dyn DrawCtx, b: &Board, atlas: &CardSpriteAtlas, x: f64, y
             WHITE,
         );
     }
-    for (a, z, angle, rank, suit) in cards_to_draw(&b.cards, s) {
+
+    let still = frame.as_ref().map_or(&b.cards, |f| &f.0);
+    let cards = cards_to_draw(still, s)
+        .into_iter()
+        .map(|p| (p, 0.0))
+        .chain(frame.into_iter().flat_map(|f| f.1));
+    for ((a, z, angle, rank, suit), turn) in cards {
         let (cx, cy) = (x + a * s, y - z * s);
         let (w, h) = (50. * s, 70. * s);
         if rank == 0 {
@@ -232,15 +224,13 @@ fn draw_table(c: &mut dyn DrawCtx, b: &Board, atlas: &CardSpriteAtlas, x: f64, y
         }
         let mut card = Card::new(Suit::ALL[suit], Rank::ALL[(rank.max(1) - 1) as usize]);
         card.face_up = rank > 0;
-        if angle == 0. {
+        if angle == 0. && turn == 0. {
             paint_card_at(c, &card, cx - w / 2., cy - h / 2., w, h, atlas);
         } else {
             let (sin, cos) = (-angle.to_radians()).sin_cos();
-            let pts = [(-w, -h), (w, -h), (w, h), (-w, h)].map(|(dx, dy)| {
-                (
-                    cx + (dx * cos - dy * sin) / 2.,
-                    cy + (dx * sin + dy * cos) / 2.,
-                )
+            let pts = crate::ui::animation::project_card((cx, cy), w, h, turn).map(|(x, y)| {
+                let (dx, dy) = (x - cx, y - cy);
+                (cx + dx * cos - dy * sin, cy + dx * sin + dy * cos)
             });
             let sprite = if card.face_up {
                 atlas.face(card.suit, card.rank)
@@ -327,7 +317,7 @@ fn table_height(b: &Board) -> f64 {
     let labels = b.labels.iter().map(|(_, y, ..)| y + 5.);
     let bottom = cards.chain(labels).fold(0.0, f64::max);
     let needed = ((bottom + 10.) / 48.).ceil() * 48.;
-    needed.max(288.).min(b.size[1])
+    needed.max(288.).min(b.size[1]).max(bottom + 3.)
 }
 
 #[test]

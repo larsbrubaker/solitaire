@@ -128,34 +128,20 @@ fn play(app: &mut App, model: &SharedModel, size: Size, kind: GameKind, seed: u6
         moves >= 5,
         "{kind:?} seed {seed} at {size:?} completed only {moves} moves"
     );
-    let more = *b.last().unwrap();
-    if more.width > 0. {
-        tap(app, size, more);
-        assert!(model.borrow().hud_hamburger_open);
-        for button in buttons(app) {
-            assert!(
-                button.width > 0.
-                    && button.x >= 0.
-                    && button.y >= 0.
-                    && button.x + button.width <= size.width
-                    && button.y + button.height <= size.height,
-                "{button:?}"
-            );
-        }
-        let unchanged = board(model);
-        tap(app, size, Rect::new(15., size.height - 105., 10., 10.));
-        assert!(!model.borrow().hud_hamburger_open);
-        assert_eq!(board(model), unchanged);
+    for button in b.iter().filter(|r| r.width > 0.) {
+        assert!(
+            button.x >= 0.
+                && button.y >= 0.
+                && button.right() <= size.width
+                && button.top() <= size.height,
+            "{button:?}"
+        );
     }
-    press_action(app, size, 1);
+    press_action(app, size, 0);
     assert_eq!(board(model), prior, "Undo {kind:?} {seed}");
 }
 
 fn press_action(app: &mut App, size: Size, index: usize) {
-    let b = buttons(app);
-    if b[index].width == 0. {
-        tap(app, size, *b.last().unwrap());
-    }
     let action = buttons(app)[index];
     assert!(action.width > 0.);
     tap(app, size, action);
@@ -193,9 +179,9 @@ fn play_and_undo() {
             }
         }
         let before = board(&model);
-        press_action(&mut app, size, 3); // Mom's Shuffle
+        press_action(&mut app, size, 2); // Mom's Shuffle
         assert_eq!(model.borrow().session.as_ref().unwrap().shuffle_count(), 1);
-        press_action(&mut app, size, 1); // Undo
+        press_action(&mut app, size, 0); // Undo
         assert_eq!(board(&model), before);
         assert_eq!(model.borrow().session.as_ref().unwrap().shuffle_count(), 0);
     }

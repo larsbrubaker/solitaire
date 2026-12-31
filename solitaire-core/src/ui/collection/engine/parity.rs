@@ -126,7 +126,11 @@ fn stock_lies_square_and_turns_where_it_is_drawn() {
         let at = g.layout.iter().find(|l| l.i == 0).unwrap();
         let backs = hand.board(&serde_json::json!({})).cards;
         let backs = backs.iter().filter(|c| c.3 == -1 && c.1 == at.y);
-        assert_eq!(backs.map(|c| c.0).collect::<Vec<_>>(), [at.x], "{id}");
+        assert_eq!(
+            backs.map(|c| c.0).collect::<Vec<_>>(),
+            vec![at.x; stock],
+            "{id}"
+        );
         hand.click(at.x, at.y);
         assert!(hand.t.len(0) < stock, "{id}");
     }
@@ -178,4 +182,60 @@ fn score_poker_and_keep_history_per_variant() {
         .send(Command::Open("pokersquares".into(), 62122))
         .unwrap();
     assert_eq!(b.choices, [("American", false), ("English", true)]);
+}
+
+#[test]
+fn every_configuration_has_opt_in_guidance_and_survives_rotation() {
+    let mut engine = Engine::new(serde_json::json!({}));
+    let mut count = 0;
+    for g in GAMES.iter() {
+        engine.send(Command::Open(g.id.clone(), 43120)).unwrap();
+        for opt in 0..g.options.first().map_or(1, |o| o.choices.len()) {
+            if !g.options.is_empty() {
+                engine.send(Command::Variant(opt)).unwrap();
+            }
+            count += 1;
+            for portrait in [false, true] {
+                engine.send(Command::Orient(portrait)).unwrap();
+                let before = engine.send(Command::Deal(Some(43120))).unwrap();
+                assert!(before.rings.iter().all(|r| r.5 == "m-placed"), "{}", g.id);
+                assert!(!before.rules.is_empty());
+                for &(x, y, angle, rank, _) in &before.cards {
+                    let (s, c) = angle.to_radians().sin_cos();
+                    let (w, h) = (25. * c.abs() + 35. * s.abs(), 35. * c.abs() + 25. * s.abs());
+                    if portrait
+                        && matches!(
+                            g.id.as_str(),
+                            "moms"
+                                | "gaps"
+                                | "klondike"
+                                | "freecell"
+                                | "accordion"
+                                | "concentration"
+                                | "crazyquilt"
+                                | "yukon"
+                                | "russian"
+                                | "hardcell"
+                        )
+                    {
+                        assert!(
+                            x >= w && y >= h && x + w <= before.size[0] && y + h <= before.size[1],
+                            "{} {x} {y} {rank} {:?}",
+                            g.id,
+                            before.size
+                        );
+                    }
+                }
+                let hint = engine.send(Command::Hint).unwrap();
+                assert_eq!(before.cards, hint.cards);
+                assert_eq!(before.undo, hint.undo);
+                assert_eq!(before.counts, hint.counts);
+                assert!(!hint.message.is_empty(), "{}", g.id);
+                let after = engine.send(Command::Open(g.id.clone(), 123)).unwrap();
+                assert_eq!(before.rings, after.rings);
+                assert_eq!(before.message, after.message);
+            }
+        }
+    }
+    assert_eq!(count, 67);
 }

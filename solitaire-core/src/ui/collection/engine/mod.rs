@@ -3,6 +3,7 @@
 use serde::Deserialize;
 #[derive(Default)]
 pub(in crate::ui) struct Board {
+    pub portrait: bool,
     pub title: &'static str,
     pub rules: &'static str,
     /// The deal code [`parse_id`] reads back.
@@ -11,6 +12,9 @@ pub(in crate::ui) struct Board {
     pub option: &'static str,
     /// The variant choices, and whether each is the one being played.
     pub choices: Vec<(&'static str, bool)>,
+    /// Physical ID for each card, including obscured stock cards. None denotes a slot.
+    pub targets: Vec<(f64, f64)>,
+    pub ids: Vec<Option<usize>>,
     pub cards: Vec<(f64, f64, f64, i8, usize)>,
     pub rings: Vec<(f64, f64, f64, f64, f64, String)>,
     pub labels: Vec<(f64, f64, String, bool)>,
@@ -39,6 +43,7 @@ mod rules;
 mod session;
 mod special;
 mod stock;
+mod streak;
 pub(in crate::ui) use model::parse_id;
 pub(in crate::ui) use session::Command;
 pub(super) use session::Engine;

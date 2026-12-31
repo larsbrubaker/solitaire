@@ -1,8 +1,7 @@
 //! Per-game Help content (Rules + About) rendered through agg-gui's
 //! `MarkdownView`. Kept separate from the dialog widget so future
 //! edits to copy don't force a recompile of the rendering code. Each
-//! game owns BOTH its rules and its about — only Mom's mentions
-//! Marlin and Margaret, since that variant exists because of them.
+//! game owns BOTH its rules and its about.
 
 use crate::games::GameKind;
 
@@ -12,7 +11,45 @@ use super::app_model::{AppModel, HelpKind};
 pub fn content_for(kind: HelpKind, model: &AppModel) -> (String, String) {
     let (title, body) = match kind {
         HelpKind::Collection => return model.collection_help(),
-        HelpKind::Rules(game) => rules_for(game),
+        HelpKind::Rules(game) => {
+            let (title, body) = rules_for(game);
+            let current = match game {
+                GameKind::Klondike => format!("Draw {}", model.klondike_draw_count),
+                GameKind::Spider => {
+                    if model.spider_suit_count == 1 {
+                        "One suit".into()
+                    } else {
+                        format!("{} suits", model.spider_suit_count)
+                    }
+                }
+                GameKind::FreeCell => {
+                    if model.freecell_auto_finish {
+                        "Auto-finish on".into()
+                    } else {
+                        "Auto-finish off".into()
+                    }
+                }
+                GameKind::MomsSolitaire => format!(
+                    "{} shuffles",
+                    model.session.as_ref().map_or(0, |s| s.shuffle_count())
+                ),
+            };
+            let deal = super::menu_widget::current_deal_label(model)
+                .map_or(String::new(), |label| format!("\n\n{label}"));
+            return (
+                title.into(),
+                format!(
+                    "**{current}**
+
+{}
+
+## Controls
+
+Choose **Hint** or press **H** for a suggestion. Use **Undo** or **U** to take back a turn.{deal}",
+                    body.trim()
+                ),
+            );
+        }
         HelpKind::About(game) => about_for(game),
         HelpKind::AboutSuite => ("About", SUITE_ABOUT),
     };
@@ -42,150 +79,63 @@ fn about_for(game: GameKind) -> (&'static str, &'static str) {
 // ────────────────────────────────────────────────────────────────────
 
 const KLONDIKE_RULES: &str = r#"
-# Klondike
+Move all 52 cards to the four foundations. Start each with an ace and build up to the king in the same suit.
 
-The classic Solitaire most people grew up with. Sometimes called
-"Patience" or, when the Microsoft 3-card-draw flavour is meant,
-just "Solitaire."
+## Moving cards
 
-## Layout
+- Build down in alternating colors. A red 7 goes on a black 8.
+- Tap a card to move it automatically or drag a card or run to choose a column.
+- Only a king or a run starting with a king can fill an empty column.
 
-- **7 tableau columns**, dealt 1, 2, 3, 4, 5, 6, 7 cards. Only the
-  topmost card of each column is face-up.
-- **4 foundations** — empty at start.
-- **Stock** — the remaining 24 cards, face-down.
-- **Waste** — sits next to the stock; cards drawn from the stock land
-  here face-up.
+## Drawing cards
 
-## How to play
-
-Tap a card to move it automatically or drag it to choose a destination.
-
-- **Tableau → tableau**: drop one or more cards onto another tableau
-  column if the receiving top card is **one rank higher** and **the
-  opposite colour** (red on black, black on red).
-- **Tableau / Waste → foundation**: drop a single card onto a
-  foundation pile if it's an Ace (to start the pile) or one rank
-  **higher** in the **same suit**.
-- **Empty tableau column**: only a King (or a King-led run) may be
-  placed on an empty column.
-- **Stock click**: deals **1 card** to the waste in standard mode, or
-  **3 cards** in 3-draw mode (set via Options → Draw 3). When the
-  stock is empty, clicking it recycles the waste back to the stock
-  face-down.
-- **Auto-foundation**: double-click any topmost face-up card to send
-  it to the first foundation that legally accepts it.
-
-## Win condition
-
-All 52 cards on the four foundations, ordered Ace → King in their
-own suit.
+Tap the stock to draw. Play the top card of the waste pile. When the stock runs out, tap it again to recycle the waste.
 "#;
 
 const FREECELL_RULES: &str = r#"
-# FreeCell
+Build the four foundations at the **top right** from ace to king in each suit. Exposed aces move up automatically. A two follows as soon as its matching ace is in place.
 
-A near-fully-skill-based variant — almost every deal is winnable, and
-all cards are visible from the start.
+## Moving cards
 
-## Layout
+- Build down in alternating colors. A black 6 goes on a red 7.
+- Each free cell at the **top left** holds one exposed card. Any card can start an empty column.
+- Tap to move automatically or drag to choose a destination.
 
-- **8 cascade columns**, dealt left-to-right with 7, 7, 7, 7, 6, 6, 6,
-  6 cards. All cards face-up.
-- **4 free cells** — temporary parking spots, each holds
-  one card.
-- **4 foundations** — empty at start, build Ace → King by
-  suit.
+## Moving a run
 
-## How to play
-
-Tap a card to move it automatically or drag it to choose a destination.
-
-- **Cascade → cascade**: drop a card onto another cascade if the
-  receiving top is **one rank higher** and **opposite colour**.
-- **Cascade → free cell**: park any topmost card in any empty free
-  cell.
-- **Cascade / Free cell → foundation**: drop a single card onto a
-  foundation if it's an Ace, or one rank higher in the same suit.
-- **Free cell → cascade**: same colour-and-rank rules as cascade →
-  cascade.
-- **Multi-card moves**: dragging a run of N cards is allowed only if
-  you have enough free cells + empty cascades to perform the move
-  one card at a time. The engine enforces this automatically.
-
-## Win condition
-
-All 52 cards on the foundations, Ace → King by suit.
+You need enough empty cells and columns to move the cards one at a time. If a run won’t move, try freeing a cell first.
 "#;
 
 const SPIDER_RULES: &str = r#"
-# Spider
+Complete eight runs from king down to ace. A full run of one suit leaves the table automatically.
 
-Build complete K → A runs with two decks. Choose one, two or four
-suits in Options.
+## Moving cards
 
-## Layout
+- Build down by one rank in any suit. A 9 goes on any 10.
+- Only cards in sequence **of the same suit** move together.
+- Tap to move automatically or drag to choose a column. Any card or movable run can fill an empty column.
 
-- **10 cascade columns**, dealt 6, 6, 6, 6, 5, 5, 5, 5, 5, 5 cards.
-  Topmost card of each column is face-up; the rest face-down.
-- **8 foundations** — accept a single complete K-down-to-A run in a
-  single suit. They auto-collapse from the cascade when complete.
-- **Stock** — 50 cards, dealt 10 at a time across the 10 cascades.
+## Dealing
 
-## How to play
-
-Tap a card to move it automatically or drag it to choose a destination.
-
-- **Cascade → cascade**: drop one or more cards onto another cascade
-  if the receiving top is **one rank higher** (suits don't matter
-  for stacking, but only **same-suit** runs can be moved as a unit).
-- **Tap the stock** to deal one card face-up to each of the 10
-  cascades. You can deal even when a cascade is empty.
-- **Complete-run auto-foundation**: a run of 13 same-suit cards
-  K-to-A in a cascade automatically moves to a foundation slot.
-
-## Win condition
-
-All 8 foundations filled with K → A runs (104 cards total, 8 sets).
+Tap the stock to deal one card to each column, even if a column is empty.
 "#;
 
 const MOMS_RULES: &str = r#"
-# Mom's Solitaire
+Build four runs from king down to 2 in the same suit, each ending in a gap. Read across on wide screens and down on tall screens.
 
-Mom's Solitaire is a Montana / Gaps variant. There's no stock, no
-waste, no foundations — just every card laid out face-up on a
-grid, with the four Aces serving as movable gaps.
+## Filling gaps
 
-## Layout
+- Tap a gap to bring in the next lower card of the same suit. A gap after the 6 of hearts takes the 5 of hearts.
+- For a gap at the start, tap the gap and then any king.
+- Nothing fits after a 2 or another gap.
 
-Build four same-suit runs from King down to 2. On wide screens,
-read each run **left to right**. On tall screens, read each run
-**top to bottom**. Rotating the screen preserves your deal.
+## Shuffling
 
-## How to play
-
-Tap a card to move it automatically or drag it to choose a destination.
-
-- **Tap a gap** to bring in the card one rank below the preceding
-  card in the same suit. For example, a gap after 6♥ takes 5♥.
-- **At the start of a run**, tap the gap, then tap any King.
-- **After a 2 or another gap**, no card fits. Try another gap.
-- **Shuffle** rearranges cards that are out of order. Undo reverses
-  the whole shuffle and restores the previous shuffle count.
-
-## Win condition
-
-Complete all four same-suit runs with a gap at the end of each.
-
-## A note on the name
-
-This game is named for a Mother's Day 1989 gift my cousin Marlin
-Eller wrote in Forth on a Mac+ for his mom Margaret. See **Help →
-About** for the story.
+Shuffle rearranges cards that are out of order. Undo reverses the shuffle and restores the previous shuffle count.
 "#;
 
 // ────────────────────────────────────────────────────────────────────
-// About — per-game. Marlin and Margaret appear ONLY in Mom's.
+// About — per-game.
 // Shared engine credits live at the bottom of every variant's About.
 // ────────────────────────────────────────────────────────────────────
 
@@ -263,13 +213,7 @@ const MOMS_ABOUT: &str = const_concat::concat!(
     r#"
 # About Mom's Solitaire
 
-In 1989, my cousin **Marlin Eller** wrote a solitaire game in Forth
-on a Mac+ over a couple of long evenings, as a Mother's Day gift for
-his mom **Margaret Eller**. I sat next to him and watched him write
-the entire thing — for more than eight hours across two days. At
-some point he turned to me and said, *"no one who doesn't love
-programming can sit here and watch someone write code."* I'm a
-programmer because of that gift. Margaret got hers; I got mine.
+This game began as a Mother’s Day gift in 1989, written in Forth on a Macintosh Plus.
 
 The game is a **Montana / Gaps** variant — all 52 cards face-up in
 a 13×4 grid, the four Aces as gaps, runs built same-suit K → 2 from
@@ -291,33 +235,12 @@ studio that builds polished, no-tracking, no-ads desktop and web
 games for people who just want to play. One purchase, you own it,
 done. Hence the name.
 
-The suite bundles four classic Patience variants — **Klondike**,
-**FreeCell**, **Spider**, and **Mom's Solitaire** — sharing one
-card-rendering pipeline, one event loop, and one set of game-
-agnostic services (undo, settings persistence, hints). Pick a
-variant from the title screen; the menu bar's **Game** and
-**Options** entries adapt to whichever game is in play.
+Choose from **55 games**. Each keeps its own deal and undo history on this device.
 
-## Winnable deals only
+Search the library, star favorites, or open Recent. Use **Library** to switch tables. On small screens look under **Menu** for controls that do not fit.
 
-**Klondike**, **FreeCell** and **Spider** have an Options-menu toggle
-**Winnable deals only**, on by default. With the toggle on:
+**Hint** or **H** requests a suggestion. A hint never plays a card. **U**, **Ctrl+Z** or **Cmd+Z** undoes a turn. Choose **Menu → Options → Reduce motion** for instant card placement.
 
-- **FreeCell** uses Microsoft's classic Jim Horne game numbers
-  (1..1,000,000), drawing the canonical deal for each. Eight of
-  the million — including the famous #11982 — are unwinnable and
-  filtered out. Players who know a favourite Microsoft FreeCell
-  game number can replay the exact deal they remember.
-- **Spider** and **Klondike** draw from bundled lists of deals
-  that a solver has won. There is a list for each draw count and
-  each number of suits, so changing those deals a new game.
-
-The **Game** menu shows the number of the current deal. To play the
-same cards, a friend enters it under **Play Deal Number…** with the
-same options.
-
-Turning the toggle off opens the random pool — every shuffle is
-possible, including the genuinely unwinnable ones.
 "#,
     SHARED_CREDITS
 );
@@ -358,4 +281,29 @@ mod const_concat {
     }
 
     pub(super) use concat;
+}
+
+#[test]
+fn rules_follow_the_active_game() {
+    let mut model = AppModel::new();
+    for game in super::title_widget::FEATURED {
+        model.start_game_with_seed(game, 42);
+        model.show_rules();
+        let (title, body) = content_for(model.help.take().unwrap(), &model);
+        assert_eq!(title, format!("{} — Rules", game.display_name()));
+        assert!(body.contains(&super::menu_widget::current_deal_label(&model).unwrap()));
+        assert!(body.contains("**Hint**"));
+    }
+    let games = model.collection.as_ref().unwrap().games.clone();
+    for (index, (id, name)) in games.iter().enumerate() {
+        if super::title_widget::featured(id) {
+            continue;
+        }
+        model.open_collection_game(index);
+        model.show_rules();
+        let (title, body) = content_for(model.help.take().unwrap(), &model);
+        assert_eq!(title, format!("{name} — Rules"));
+        assert!(body.contains("**Hint**"));
+        assert!(body.contains(&model.collection_board().unwrap().seed.to_string()));
+    }
 }

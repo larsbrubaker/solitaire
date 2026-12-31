@@ -121,9 +121,10 @@ impl Board {
     /// foundation for a lower one in play, so none may be left at all.
     fn is_done_with(&self, card: u8, take_backs: bool) -> bool {
         self.goes_up(card)
-            && (0..4u8)
-                .filter(|&s| take_backs || is_red(s << 4) != is_red(card))
-                .all(|s| self.foundations[s as usize] + 1 >= rank(card))
+            && (rank(card) <= 2
+                || (0..4u8)
+                    .filter(|&s| take_backs || is_red(s << 4) != is_red(card))
+                    .all(|s| self.foundations[s as usize] + 1 >= rank(card)))
     }
 
     fn sources(&self) -> impl Iterator<Item = (From, u8)> + '_ {
@@ -222,7 +223,7 @@ impl Board {
             }
         }
         let foundations = (0..4usize)
-            .filter(|&s| take_backs && self.foundations[s] > 0)
+            .filter(|&s| take_backs && self.foundations[s] > 2)
             .map(|s| (From::Foundation(s), (s as u8) << 4 | self.foundations[s]));
         for (from, card) in self.sources().chain(foundations) {
             let mut put = |name: To, place: &dyn Fn(&mut Board)| {

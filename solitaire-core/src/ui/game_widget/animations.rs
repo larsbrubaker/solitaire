@@ -467,6 +467,40 @@ pub(super) fn queue_recorded_move_animations(
     animate_user_move: bool,
 ) {
     let move_duration = Duration::from_millis(480);
+    // FreeCell promotions can chain. Keep pending cards at their sources
+    // and stagger their flights just like the end-of-game finish.
+    if let [player, follow, ..] = records {
+        if follow.is_auto
+            && follow.before.get(follow.m.to).kind == PileKind::Foundation
+            && follow.before.get(0).kind == PileKind::Cell
+        {
+            queue_recorded_move_animations(animations, &records[..1], now, animate_user_move);
+            let start = if animate_user_move {
+                now + move_duration
+            } else {
+                now
+            };
+            let first = animations.len();
+            super::auto_finish::queue_finish(animations, &records[1..], start);
+            if animate_user_move {
+                // The player may have just parked the two that is going up.
+                for flight in &mut animations[first..] {
+                    if player
+                        .after
+                        .get(player.m.to)
+                        .cards
+                        .iter()
+                        .rev()
+                        .take(player.m.take as usize)
+                        .any(|&c| c == flight.card)
+                    {
+                        flight.late_appear_at = Some(start);
+                    }
+                }
+            }
+            return;
+        }
+    }
     let swap_duration = Duration::from_millis(220);
     let flip_duration = Duration::from_millis(260);
     let auto_followup_pause = Duration::from_millis(120);

@@ -84,8 +84,16 @@ impl Table {
                 for (i, p) in self.group("pile").into_iter().enumerate() {
                     if self.len(p) > 1 {
                         l.push((
-                            40. + (i % 13) as f64 * 56.,
-                            104. + (i / 13) as f64 * 100.,
+                            if self.portrait {
+                                34. + (i % 7) as f64 * 57.
+                            } else {
+                                40. + (i % 13) as f64 * 56.
+                            },
+                            if self.portrait {
+                                91. + (i / 7) as f64 * 95.
+                            } else {
+                                104. + (i / 13) as f64 * 100.
+                            },
                             self.len(p).to_string(),
                             false,
                         ));
@@ -139,30 +147,6 @@ impl Table {
                 self.total("foundation"),
                 self.plays
             ),
-        }
-    }
-    fn prompt(&self) -> String {
-        if !self.note.is_empty() {
-            return self.note.clone();
-        }
-        match self.id() {
-            "clock" | "hitormiss" | "spoilt" => "Tap to turn the next card.".into(),
-            "pickup" if self.opt == 1 => format!("Pick up {}.", self.next_card().unwrap().label()),
-            "pickup" => "Tap a card to pick it up.".into(),
-            "pokersquares" => format!(
-                "Place {} in an empty square.",
-                self.top(self.at("next")).unwrap().label()
-            ),
-            "concentration" => "Match cards of the same rank and color.".into(),
-            "gaps" | "moms" if self.legal().is_empty() => "No moves left. Redeal.".into(),
-            "gaps" | "moms" => "Tap a card or a highlighted gap.".into(),
-            "accordion" => "Move a highlighted pile one or three places left.".into(),
-            "golf" | "tripeaks" => "Play one rank higher or lower, or turn a card.".into(),
-            "pyramid" => "Pair exposed cards totaling 13. Kings go alone.".into(),
-            "spider" | "babyspiderette" if !self.can_turn() && !self.empty(0) => {
-                "Fill every empty pile before dealing.".into()
-            }
-            _ => String::new(),
         }
     }
 }
@@ -220,7 +204,10 @@ impl Hand {
         } else if self.offer.is_some() {
             "Tap the highlighted foundation to choose another move.".into()
         } else {
-            t.prompt()
+            match t.id() {
+                "pickup" if t.opt == 1 => format!("Next · {}", t.next_card().unwrap().label()),
+                _ => t.note.clone(),
+            }
         };
         b.progress = progress;
     }

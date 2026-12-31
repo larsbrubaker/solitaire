@@ -25,17 +25,17 @@ use super::help_content::content_for;
 
 const PANEL_MAX_W: f64 = 720.0;
 const PANEL_MAX_H: f64 = 600.0;
-const PANEL_MARGIN: f64 = 32.0;
-const TITLE_H: f64 = 40.0;
+const PANEL_MARGIN: f64 = 10.0;
+const TITLE_H: f64 = 56.0;
 const PANEL_PAD: f64 = 16.0;
 const CORNER_R: f64 = 12.0;
-const CLOSE_SIZE: f64 = 26.0;
+const CLOSE_SIZE: f64 = 44.0;
 const CLOSE_INSET: f64 = 8.0;
 
 const SCRIM: Color = Color::from_rgba8(0x00, 0x00, 0x00, 0xa8);
-const PANEL_BG: Color = Color::from_rgb8(0x1a, 0x2c, 0x20);
+const PANEL_BG: Color = crate::ui::theme::PINE;
 const PANEL_BORDER: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0x40);
-const TITLE_TEXT: Color = Color::from_rgb8(0xff, 0xd7, 0x00);
+const TITLE_TEXT: Color = crate::ui::theme::GOLD;
 const CLOSE_BG: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0x14);
 const CLOSE_BG_HOVER: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0x30);
 const CLOSE_X: Color = Color::from_rgb8(0xff, 0xff, 0xff);
@@ -220,10 +220,19 @@ impl Widget for HelpDialog {
             // Y-up: title bar lives at the TOP of the panel. Centre the
             // title text vertically within the title strip.
             let title_strip_y = py + ph - TITLE_H;
-            if let Some(m) = ctx.measure_text(&self.title) {
-                let baseline = title_strip_y + m.centered_baseline_y(TITLE_H);
-                ctx.fill_text(&self.title, px + PANEL_PAD, baseline);
-            }
+            super::theme::label(
+                ctx,
+                Rect::new(
+                    px + PANEL_PAD,
+                    title_strip_y,
+                    pw - 2. * PANEL_PAD - CLOSE_SIZE - CLOSE_INSET,
+                    TITLE_H,
+                ),
+                &self.title,
+                20.,
+                TITLE_TEXT,
+                false,
+            );
         }
         // Close X.
         if let Some(rect) = self.close_rect() {
@@ -351,11 +360,11 @@ mod tests {
     #[test]
     fn wheel_over_help_body_scrolls_the_body() {
         let (mut app, model) = build_solitaire_app();
-        model.borrow_mut().help = Some(HelpKind::About(GameKind::MomsSolitaire));
-        let viewport = Size::new(1024.0, 768.0);
+        model.borrow_mut().help = Some(HelpKind::Rules(GameKind::Klondike));
+        let viewport = Size::new(390.0, 480.0);
         app.layout(viewport);
 
-        let center_world = Point::new(512.0, 384.0);
+        let center_world = Point::new(195.0, 240.0);
         let path = hit_test_subtree(app.root(), center_world).expect("hit");
         let chain = type_chain(app.root(), &path);
         eprintln!("chain = {chain:?}");
@@ -363,7 +372,7 @@ mod tests {
         assert_eq!(scroll_view_offset(&app), Some(0.0));
 
         // Scroll "down" (see content below): negative delta_y.
-        app.on_mouse_wheel(512.0, 384.0, -3.0);
+        app.on_mouse_wheel(195.0, 240.0, -3.0);
         let after = scroll_view_offset(&app);
         eprintln!("offset after wheel = {after:?}");
         assert!(

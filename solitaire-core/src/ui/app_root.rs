@@ -16,7 +16,7 @@ use agg_gui::event::{Event, EventResult};
 use agg_gui::geometry::{Rect, Size};
 use agg_gui::widget::Widget;
 
-use crate::render::FELT_GREEN;
+use super::{app_model::Screen, theme};
 
 use super::app_model::SharedModel;
 
@@ -60,7 +60,11 @@ impl Widget for AppRootWidget {
         let b = self.bounds;
         ctx.begin_path();
         ctx.rect(0.0, 0.0, b.width, b.height);
-        ctx.set_fill_color(FELT_GREEN);
+        ctx.set_fill_color(if self.model.borrow().screen == Screen::Title {
+            theme::CREAM
+        } else {
+            theme::FELT
+        });
         ctx.fill();
 
         // ONE continuous chrome strip across the top of the viewport,
@@ -85,6 +89,7 @@ impl Widget for AppRootWidget {
         // diffs against the last-saved snapshot internally, so this
         // is a cheap no-op on every frame except the ones where the
         // user actually moved / resized / closed the window.
+        self.model.borrow().save_hand();
         self.model.borrow().maybe_save_perf_window_settings();
     }
 

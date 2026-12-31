@@ -1,214 +1,286 @@
-//! Title screen — collection and four buttons (Klondike, FreeCell, Spider, Mom's
-//! Solitaire) + the toast for transient status messages.
-//!
-//! Visible only while `model.screen == Screen::Title`. Lays out the
-//! title heading + buttons directly in screen coordinates; the chrome
-//! layout module decides what rect we get and we center inside it.
+//! The same library is home and the way back to every suspended table.
+mod art;
+pub(super) mod list;
+use super::{
+    app_model::{Screen, SharedModel},
+    layout,
+    theme::*,
+};
+use crate::{games::GameKind, platform};
+use agg_gui::{
+    color::Color,
+    draw_ctx::DrawCtx,
+    event::{Event, EventResult, Key, Modifiers, MouseButton},
+    geometry::{Point, Rect, Size},
+    text::Font,
+    widget::Widget,
+    widgets::{TextField, TextFieldTheme},
+};
+use list::{Hit, ListLayout};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::Arc,
+};
 
-use std::sync::Arc;
-
-use agg_gui::color::Color;
-use agg_gui::draw_ctx::DrawCtx;
-use agg_gui::event::{Event, EventResult, MouseButton};
-use agg_gui::geometry::{Rect, Size};
-use agg_gui::text::Font;
-use agg_gui::widget::Widget;
-
-use crate::games::GameKind;
-
-use super::app_model::{Screen, SharedModel};
-
-const BTN_W: f64 = 320.0;
-const BTN_H: f64 = 84.0;
-const BTN_GAP_Y: f64 = 22.0;
-const TITLE_FONT_SIZE: f64 = 72.0;
-const TITLE_BUTTONS_GAP: f64 = 42.0;
-
-const BTN_BG: Color = Color::from_rgb8(0x1f, 0x4d, 0x2e);
-const BTN_BG_HOVER: Color = Color::from_rgb8(0x29, 0x68, 0x3e);
-const BTN_BORDER: Color = Color::from_rgb8(0xff, 0xd7, 0x00);
-const BTN_TEXT: Color = Color::from_rgb8(0xff, 0xff, 0xff);
-const TITLE_COLOR: Color = Color::from_rgb8(0xff, 0xd7, 0x00);
-
-/// One gold-bordered button of the title screen and the More Games list.
-pub(super) fn paint_menu_button(
-    ctx: &mut dyn DrawCtx,
-    font: &Arc<Font>,
-    rect: Rect,
-    label: &str,
-    font_size: f64,
-    hovered: bool,
-) {
-    let Rect {
-        x,
-        y,
-        width: w,
-        height: h,
-    } = rect;
-    ctx.begin_path();
-    ctx.rounded_rect(x, y, w, h, 12.0);
-    ctx.set_fill_color(if hovered { BTN_BG_HOVER } else { BTN_BG });
-    ctx.fill();
-    ctx.begin_path();
-    ctx.rounded_rect(x, y, w, h, 12.0);
-    ctx.set_stroke_color(BTN_BORDER);
-    ctx.set_line_width(2.0);
-    ctx.stroke();
-
-    ctx.set_fill_color(BTN_TEXT);
-    ctx.set_font(font.clone());
-    ctx.set_font_size(font_size);
-    let Some(m) = ctx.measure_text(label) else {
-        return;
-    };
-    let lx = x + (w - m.width) / 2.0;
-    let ly = y + m.centered_baseline_y(h);
-    ctx.fill_text(label, lx, ly);
-}
-
-/// The gold heading of the title screen and the More Games list, centred in
-/// `rect` and shrunk to its width.
-pub(super) fn paint_heading(
-    ctx: &mut dyn DrawCtx,
-    font: &Arc<Font>,
-    label: &str,
-    rect: Rect,
-    size: f64,
-) {
-    ctx.set_fill_color(TITLE_COLOR);
-    ctx.set_font(font.clone());
-    ctx.set_font_size(size);
-    let width = ctx.measure_text(label).map_or(1.0, |m| m.width);
-    ctx.set_font_size(size * (rect.width / width).min(1.0));
-    let Some(metrics) = ctx.measure_text(label) else {
-        return;
-    };
-    let x = rect.x + (rect.width - metrics.width) / 2.0;
-    let y = rect.y + metrics.centered_baseline_y(rect.height);
-    ctx.fill_text(label, x, y);
-}
-
-pub struct TitleWidget {
-    bounds: Rect,
-    children: Vec<Box<dyn Widget>>,
-    model: SharedModel,
-    font: Arc<Font>,
-    hover_idx: Option<usize>,
-}
-
-const KINDS: [GameKind; 4] = [
+pub(super) const FEATURED: [GameKind; 4] = [
     GameKind::Klondike,
     GameKind::FreeCell,
     GameKind::Spider,
     GameKind::MomsSolitaire,
 ];
+pub(super) fn featured(id: &str) -> bool {
+    FEATURED.iter().any(|kind| kind.slug() == id)
+}
+const TABS: [&str; 3] = ["All", "Favorites", "Recent"];
 
-impl TitleWidget {
-    pub fn new(model: SharedModel, font: Arc<Font>) -> Self {
-        Self {
-            bounds: Rect::default(),
-            children: Vec::new(),
-            model,
-            font,
-            hover_idx: None,
-        }
-    }
-
-    fn playfield(&self) -> Rect {
-        super::layout::compute(Size::new(self.bounds.width, self.bounds.height)).playfield_rect
-    }
-
-    fn columns(&self) -> usize {
-        let area = self.playfield();
-        if area.height < 400.0 && area.width >= 480.0 {
-            2
-        } else {
-            1
-        }
-    }
-
-    fn block_height(&self) -> f64 {
-        let rows = (KINDS.len() + 1).div_ceil(self.columns()) as f64;
-        rows * BTN_H + (rows - 1.0) * BTN_GAP_Y + TITLE_BUTTONS_GAP + TITLE_FONT_SIZE
-    }
-
-    fn fit_scale(&self) -> f64 {
-        let area = self.playfield();
-        let columns = self.columns() as f64;
-        let width = columns * BTN_W + (columns - 1.0) * BTN_GAP_Y;
-        (area.width / width)
-            .min(area.height / self.block_height())
-            .min(1.0)
-    }
-
-    fn block_top(&self) -> f64 {
-        let area = self.playfield();
-        area.y + (area.height + self.block_height() * self.fit_scale()) / 2.0
-    }
-
-    fn button_rect(&self, idx: usize) -> (f64, f64, f64, f64) {
-        let cols = self.columns();
-        let s = self.fit_scale();
-        let width = (cols as f64 * (BTN_W + BTN_GAP_Y) - BTN_GAP_Y) * s;
-        let x = (self.bounds.width - width) / 2.0 + (idx % cols) as f64 * (BTN_W + BTN_GAP_Y) * s;
-        let y = self.block_top()
-            - (TITLE_FONT_SIZE
-                + TITLE_BUTTONS_GAP
-                + BTN_H
-                + (idx / cols) as f64 * (BTN_H + BTN_GAP_Y))
-                * s;
-        if idx == KINDS.len() {
-            ((self.bounds.width - width) / 2., y, width, BTN_H * s)
-        } else {
-            (x, y, BTN_W * s, BTN_H * s)
-        }
-    }
-
-    fn click_at(&mut self, x: f64, y: f64) -> bool {
-        for i in 0..=KINDS.len() {
-            let (bx, by, bw, bh) = self.button_rect(i);
-            if x >= bx && x <= bx + bw && y >= by && y <= by + bh {
-                let mut m = self.model.borrow_mut();
-                if let Some(kind) = KINDS.get(i) {
-                    m.start_game(*kind);
-                } else {
-                    m.open_collection();
-                }
-                return true;
-            }
-        }
-        false
-    }
-
-    fn paint_title(&self, ctx: &mut dyn DrawCtx) {
-        let size = TITLE_FONT_SIZE * self.fit_scale();
-        let area = self.playfield();
-        let rect = Rect::new(area.x, self.block_top() - size, area.width, size);
-        paint_heading(ctx, &self.font, "Solitaire", rect, size);
-    }
-
-    fn paint_button(&self, ctx: &mut dyn DrawCtx, idx: usize, label: &str) {
-        let (x, y, w, h) = self.button_rect(idx);
-        let size = 28.0 * self.fit_scale();
-        let hovered = self.hover_idx == Some(idx);
-        paint_menu_button(ctx, &self.font, Rect::new(x, y, w, h), label, size, hovered);
-    }
-
-    fn paint_toast(&self, ctx: &mut dyn DrawCtx) {
-        let toast = self.model.borrow().toast.clone();
-        let Some((msg, started)) = toast else { return };
-        super::toast::paint_toast(
-            ctx,
-            &self.font,
-            self.bounds.x,
-            self.bounds.y + 80.0,
-            self.bounds.width,
-            &msg,
-            started,
-        );
+struct Entry {
+    id: String,
+    name: String,
+    game: Option<GameKind>,
+    index: usize,
+}
+fn load(key: &str) -> Vec<String> {
+    platform::storage_load(key)
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+fn save(key: &str, ids: &[String]) {
+    if let Ok(text) = serde_json::to_string(ids) {
+        platform::storage_save(key, &text);
     }
 }
+fn normalized(s: &str) -> String {
+    s.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
 
+pub struct TitleWidget {
+    art: art::Art,
+    bounds: Rect,
+    cursor: super::cursor::Cursor,
+    children: Vec<Box<dyn Widget>>,
+    model: SharedModel,
+    font: Arc<Font>,
+    bold: Arc<Font>,
+    icons: Arc<Font>,
+    query: Rc<RefCell<String>>,
+    page: Rc<Cell<usize>>,
+    tab: usize,
+    games: Vec<Entry>,
+    favorites: Vec<String>,
+    recent: Vec<String>,
+    hover: Option<Point>,
+    press: Option<Point>,
+}
+pub(super) fn area(size: Size) -> Rect {
+    let mut r = layout::compute(size).playfield_rect;
+    let w = r.width.min(1080.);
+    r.x += (r.width - w) / 2.;
+    r.width = w;
+    r
+}
+fn wide(a: Rect) -> bool {
+    a.width > 570. || a.height < 355.
+}
+fn banner_height(a: Rect) -> f64 {
+    if a.height < 390. {
+        54.
+    } else if a.width < 570. {
+        78.
+    } else {
+        108.
+    }
+}
+pub(super) fn search(a: Rect) -> Rect {
+    let w = if wide(a) {
+        (a.width * 0.405).min(365.)
+    } else {
+        a.width
+    };
+    let y = if wide(a) {
+        a.top() - banner_height(a) / 2. - 20.
+    } else {
+        a.top() - banner_height(a) - 54.
+    };
+    Rect::new(a.right() - w, y, w, 44.)
+}
+fn tab_rect(a: Rect, i: usize) -> Rect {
+    let w = a.width.min(620.) / TABS.len() as f64;
+    let y = if wide(a) {
+        a.top() - banner_height(a) - 52.
+    } else {
+        search(a).y - 50.
+    };
+    Rect::new(a.x + i as f64 * w, y, w - 3., 44.)
+}
+impl TitleWidget {
+    pub fn new(model: SharedModel, font: Arc<Font>) -> Self {
+        let query = Rc::new(RefCell::new(String::new()));
+        let page = Rc::new(Cell::new(0));
+        let reset = page.clone();
+        let field = TextField::new(font.clone())
+            .with_font_size(17.)
+            .with_padding(12.)
+            .with_placeholder("Search games")
+            .with_text_cell(query.clone())
+            .with_autocorrect(false)
+            .with_theme(TextFieldTheme {
+                background: Some(PAPER),
+                text_color: Some(INK),
+                placeholder_color: Some(MUTED),
+                border_color: Some(Color::from_rgb8(180, 199, 188)),
+                border_color_focused: Some(FELT),
+                cursor_color: Some(INK),
+                border_radius: Some(10.),
+                ..Default::default()
+            })
+            .on_change(move |_| reset.set(0));
+        let mut games: Vec<_> = FEATURED
+            .into_iter()
+            .map(|g| Entry {
+                id: g.slug().into(),
+                name: g.display_name().into(),
+                game: Some(g),
+                index: 0,
+            })
+            .collect();
+        if let Some(state) = &model.borrow().collection {
+            games.extend(
+                state
+                    .games
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, (id, _))| !featured(id))
+                    .map(|(index, (id, name))| Entry {
+                        id: id.clone(),
+                        name: name.clone(),
+                        game: None,
+                        index,
+                    }),
+            );
+        }
+        let bold =
+            Arc::new(Font::from_slice(include_bytes!("../../assets/Nunito_Bold.ttf")).unwrap());
+        Self {
+            art: art::Art::new(),
+            model,
+            font,
+            bold,
+            icons: super::load_fa_font(),
+            games,
+            children: vec![Box::new(field)],
+            query,
+            page,
+            tab: 0,
+            bounds: Rect::default(),
+            cursor: Default::default(),
+            favorites: load("library-stars"),
+            recent: load("library-recent"),
+            hover: None,
+            press: None,
+        }
+    }
+    fn area(&self) -> Rect {
+        area(Size::new(self.bounds.width, self.bounds.height))
+    }
+    fn results(&self) -> Vec<usize> {
+        let q = normalized(&self.query.borrow());
+        let mut indices: Vec<_> = self
+            .games
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| {
+                let matches = normalized(&e.name).contains(&q)
+                    || (e.id == "canfield" && "ohhell".contains(&q));
+                matches
+                    && match self.tab {
+                        1 => self.favorites.contains(&e.id),
+                        2 => self.recent.contains(&e.id),
+                        _ => true,
+                    }
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if self.tab == 2 {
+            indices.sort_by_key(|&i| self.recent.iter().position(|s| *s == self.games[i].id));
+        }
+        indices
+    }
+    fn list(&self, items: &[usize]) -> ListLayout {
+        ListLayout::new(self.area(), items.len(), self.page.get())
+    }
+    fn open(&mut self, i: usize) {
+        let e = &self.games[i];
+        self.recent.retain(|s| s != &e.id);
+        self.recent.insert(0, e.id.clone());
+        self.recent.truncate(12);
+        save("library-recent", &self.recent);
+        let mut m = self.model.borrow_mut();
+        if let Some(kind) = e.game {
+            m.resume(kind);
+        } else {
+            m.open_collection_game(e.index);
+        }
+    }
+    fn resume_target(&self) -> Option<(usize, Rect)> {
+        let id = self.recent.first()?;
+        let i = self.games.iter().position(|e| e.id == *id)?;
+        let a = self.area();
+        let w = (a.width - 94.).clamp(120., 288.);
+        let strip = layout::compute(Size::new(self.bounds.width, self.bounds.height)).strip_rect;
+        Some((
+            i,
+            Rect::new(a.right() - w, strip.y + (strip.height - 44.) / 2., w, 44.),
+        ))
+    }
+    fn click(&mut self, p: Point) {
+        if let Some((i, r)) = self.resume_target() {
+            if r.contains(p) {
+                self.open(i);
+                return;
+            }
+        }
+        let r = self.area();
+        for i in 0..TABS.len() {
+            if tab_rect(r, i).contains(p) {
+                self.tab = i;
+                self.page.set(0);
+                return;
+            }
+        }
+        let items = self.results();
+        let l = self.list(&items);
+        match l.hit(p) {
+            Some(Hit::Game(n)) => {
+                let i = items[n];
+                if l.games
+                    .iter()
+                    .any(|(r, k)| *k == n && p.x >= r.right() - 44. && p.y >= r.top() - 44.)
+                {
+                    let id = &self.games[i].id;
+                    if self.favorites.contains(id) {
+                        self.favorites.retain(|s| s != id);
+                    } else {
+                        self.favorites.push(id.clone());
+                    }
+                    save("library-stars", &self.favorites);
+                } else {
+                    self.open(i);
+                }
+            }
+            Some(Hit::Previous) => self.page.set(l.page_after(l.pages - 1)),
+            Some(Hit::Next) => self.page.set(l.page_after(1)),
+            None => {}
+        }
+    }
+    fn position_field(&mut self) {
+        let r = search(self.area());
+        self.children[0].set_bounds(r);
+    }
+}
 impl Widget for TitleWidget {
     fn type_name(&self) -> &'static str {
         "TitleWidget"
@@ -216,8 +288,9 @@ impl Widget for TitleWidget {
     fn bounds(&self) -> Rect {
         self.bounds
     }
-    fn set_bounds(&mut self, bounds: Rect) {
-        self.bounds = bounds;
+    fn set_bounds(&mut self, b: Rect) {
+        self.bounds = b;
+        self.position_field();
     }
     fn children(&self) -> &[Box<dyn Widget>] {
         &self.children
@@ -225,70 +298,291 @@ impl Widget for TitleWidget {
     fn children_mut(&mut self) -> &mut Vec<Box<dyn Widget>> {
         &mut self.children
     }
-    fn layout(&mut self, available: Size) -> Size {
-        available
+    fn layout(&mut self, size: Size) -> Size {
+        self.position_field();
+        let r = search(self.area());
+        self.children[0].layout(Size::new(r.width, r.height));
+        size
     }
-
     fn is_visible(&self) -> bool {
         self.model.borrow().screen == Screen::Title
     }
-
-    fn paint(&mut self, ctx: &mut dyn DrawCtx) {
-        self.model.borrow_mut().tick_toast();
-        self.paint_title(ctx);
-        for (i, kind) in KINDS.iter().enumerate() {
-            self.paint_button(ctx, i, kind.display_name());
+    fn paint(&mut self, c: &mut dyn DrawCtx) {
+        let a = self.area();
+        let items = self.results();
+        let list = self.list(&items);
+        self.page.set(list.page);
+        c.set_font(self.bold.clone());
+        self.art.header(c, a, self.bounds);
+        c.set_font(self.bold.clone());
+        if let Some((i, r)) = self.resume_target() {
+            let e = &self.games[i];
+            fill(c, Rect::new(r.x, r.y + 3., r.width, 38.), 19., GOLD);
+            label(
+                c,
+                Rect::new(r.x + 10., r.y, r.width - 20., 44.),
+                &format!("Resume {}", e.name),
+                16.,
+                INK,
+                true,
+            );
         }
-        self.paint_button(ctx, KINDS.len(), "More Games");
-        self.paint_toast(ctx);
+        if a.width > 800. {
+            label(
+                c,
+                Rect::new(a.right() - 175., tab_rect(a, 0).y, 175., 44.),
+                &format!(
+                    "{} {}",
+                    items.len(),
+                    if items.len() == 1 { "game" } else { "games" }
+                ),
+                16.,
+                MUTED,
+                true,
+            );
+        }
+        for (i, name) in TABS.iter().enumerate() {
+            let r = tab_rect(a, i);
+            let active = self.tab == i;
+            if active || self.hover.is_some_and(|p| r.contains(p)) {
+                fill(c, r, 10., if active { GOLD } else { PAPER });
+            }
+            label(
+                c,
+                Rect::new(r.x + 4., r.y, r.width - 8., r.height),
+                name,
+                16.,
+                INK,
+                true,
+            );
+        }
+        if items.is_empty() {
+            label(
+                c,
+                Rect::new(a.x, list.title.y - 70., a.width, 60.),
+                match self.tab {
+                    1 => "Star games to see them here.",
+                    2 => "Your recent games will appear here.",
+                    _ => "No games found. Try another search.",
+                },
+                18.,
+                MUTED,
+                true,
+            );
+        }
+        let model = self.model.borrow();
+        for &(r, n) in &list.games {
+            let e = &self.games[items[n]];
+            let starred = self.favorites.contains(&e.id);
+            let resume = self.recent.contains(&e.id)
+                || if let Some(k) = e.game {
+                    model.parked.contains_key(&k)
+                } else {
+                    model.collection.as_ref().is_some_and(|s| s.has_hand(&e.id))
+                };
+            let focus = self.cursor.current().is_some_and(|p| r.contains(p));
+            if focus {
+                fill(
+                    c,
+                    Rect::new(r.x - 3., r.y - 3., r.width + 6., r.height + 6.),
+                    12.,
+                    GOLD,
+                );
+            }
+            let hovered = focus || self.hover.is_some_and(|p| r.contains(p));
+            if r.height >= 82. && e.game.is_some() {
+                self.art.tile(c, r, items[n], hovered);
+                c.set_font(self.bold.clone());
+                label(
+                    c,
+                    Rect::new(
+                        r.x + 8.,
+                        r.y + if resume { 20. } else { 10. },
+                        r.width - 16.,
+                        26.,
+                    ),
+                    &e.name,
+                    21.,
+                    PAPER,
+                    true,
+                );
+                if resume {
+                    c.set_font(self.font.clone());
+                    label(
+                        c,
+                        Rect::new(r.x, r.y + 3., r.width, 20.),
+                        "Resume",
+                        14.,
+                        CREAM,
+                        true,
+                    );
+                }
+                c.set_font(self.icons.clone());
+                label(
+                    c,
+                    Rect::new(r.right() - 34., r.top() - 33., 32., 32.),
+                    super::icons::STAR,
+                    16.,
+                    if starred {
+                        GOLD
+                    } else {
+                        Color::from_rgba8(255, 255, 255, 155)
+                    },
+                    true,
+                );
+                continue;
+            }
+            let bg = if hovered {
+                Color::from_rgb8(220, 234, 223)
+            } else {
+                PAPER
+            };
+            fill(c, r, 10., bg);
+            let w = r.width - 58.;
+            let sub = if resume {
+                "Resume"
+            } else if e.id == "canfield" {
+                "Includes Oh Hell"
+            } else {
+                ""
+            };
+            let h = if sub.is_empty() {
+                r.height
+            } else {
+                r.height / 2.
+            };
+            c.set_font(self.bold.clone());
+            label(
+                c,
+                Rect::new(r.x + 13., r.top() - h, w, h),
+                &e.name,
+                18.,
+                INK,
+                false,
+            );
+            if !sub.is_empty() {
+                c.set_font(self.font.clone());
+                label(
+                    c,
+                    Rect::new(r.x + 13., r.y + 2., w, h - 2.),
+                    sub,
+                    14.,
+                    if resume { FELT } else { MUTED },
+                    false,
+                );
+            }
+            c.set_font(self.icons.clone());
+            label(
+                c,
+                Rect::new(r.right() - 44., r.top() - 44., 44., 44.),
+                super::icons::STAR,
+                17.,
+                if starred {
+                    Color::from_rgb8(164, 97, 4)
+                } else {
+                    Color::from_rgb8(164, 184, 175)
+                },
+                true,
+            );
+        }
+        c.set_font(self.bold.clone());
+        if let Some((prev, mid, next)) = list.pager {
+            for (r, t) in [(prev, "Previous"), (next, "Next")] {
+                fill(
+                    c,
+                    r,
+                    10.,
+                    if self.hover.is_some_and(|p| r.contains(p)) {
+                        GOLD
+                    } else {
+                        PAPER
+                    },
+                );
+                label(c, r, t, 16., INK, true);
+            }
+            label(
+                c,
+                mid,
+                &format!("{} / {}", list.page + 1, list.pages),
+                16.,
+                MUTED,
+                true,
+            );
+        }
     }
-
     fn on_event(&mut self, event: &Event) -> EventResult {
-        if !self.is_visible() {
-            return EventResult::Ignored;
-        }
         match event {
             Event::MouseDown {
                 pos,
                 button: MouseButton::Left,
                 ..
+            } => self.press = Some(*pos),
+            Event::MouseUp {
+                pos,
+                button: MouseButton::Left,
+                ..
             } => {
-                if self.click_at(pos.x, pos.y) {
-                    agg_gui::animation::request_draw();
-                    return EventResult::Consumed;
-                }
-                EventResult::Ignored
-            }
-            Event::MouseMove { pos } => {
-                let mut new_hover = None;
-                for i in 0..=KINDS.len() {
-                    let (bx, by, bw, bh) = self.button_rect(i);
-                    if pos.x >= bx && pos.x <= bx + bw && pos.y >= by && pos.y <= by + bh {
-                        new_hover = Some(i);
-                        break;
+                if let Some(start) = self.press.take() {
+                    if (start.x - pos.x).hypot(start.y - pos.y) < 8. {
+                        self.click(*pos);
+                    } else if (start.x - pos.x).abs() > 60. {
+                        let l = self.list(&self.results());
+                        self.page
+                            .set(l.page_after(if start.x > pos.x { 1 } else { l.pages - 1 }));
                     }
                 }
-                if new_hover != self.hover_idx {
-                    self.hover_idx = new_hover;
-                    agg_gui::animation::request_draw();
-                }
-                EventResult::Ignored
             }
-            _ => EventResult::Ignored,
+            Event::MouseMove { pos } => self.hover = Some(*pos),
+            _ => return EventResult::Ignored,
         }
+        agg_gui::animation::request_draw();
+        EventResult::Consumed
     }
+    fn on_unconsumed_key(&mut self, key: &Key, _: Modifiers) -> EventResult {
+        if !self.is_visible() {
+            return EventResult::Ignored;
+        }
+        let items = self.results();
+        let l = self.list(&items);
+        match key {
+            _ if self.cursor.navigate(key, l.games.iter().map(|g| g.0)) => {}
+            Key::Enter if !items.is_empty() => {
+                let n = l
+                    .games
+                    .iter()
+                    .find(|g| self.cursor.current().is_some_and(|p| g.0.contains(p)))
+                    .unwrap_or(&l.games[0])
+                    .1;
+                self.open(items[n]);
+            }
+            Key::PageDown => self.page.set(l.page_after(1)),
+            Key::PageUp => self.page.set(l.page_after(l.pages - 1)),
+            _ => return EventResult::Ignored,
+        }
+        agg_gui::animation::request_draw();
+        EventResult::Consumed
+    }
+}
 
-    // Toast is a static (non-animating) overlay that disappears 3 s
-    // after `show_toast` was called.  We don't want a continuous
-    // 60 fps repaint while it sits on screen — that would defeat the
-    // reactive event loop the platform shells run for battery life.
-    // Instead, surface the expiry as a `next_draw_deadline` so the
-    // host wakes the loop exactly once when the toast should clear.
-    fn next_draw_deadline(&self) -> Option<web_time::Instant> {
-        self.model
-            .borrow()
-            .toast
-            .as_ref()
-            .map(|(_, started)| *started + super::app_model::TOAST_LIFETIME)
+#[test]
+fn library_lists_each_game_once() {
+    let (_, model) = super::build_solitaire_app();
+    let font =
+        Arc::new(Font::from_slice(include_bytes!("../../assets/Nunito_Regular.ttf")).unwrap());
+    let library = TitleWidget::new(model, font);
+    let mut titles = std::collections::HashSet::new();
+    for entry in &library.games {
+        assert!(
+            titles.insert(normalized(&entry.name)),
+            "duplicate {}",
+            entry.name
+        );
+    }
+    assert_eq!(titles.len(), 55);
+    for kind in FEATURED {
+        *library.query.borrow_mut() = kind.display_name().into();
+        let results = library.results();
+        // A substring search for Spider also finds Baby Spiderette.
+        assert_eq!(library.games[results[0]].game, Some(kind));
     }
 }

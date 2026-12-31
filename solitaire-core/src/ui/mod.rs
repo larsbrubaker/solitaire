@@ -15,6 +15,7 @@ pub mod app_model;
 pub mod app_root;
 mod collection;
 pub mod confirm_dialog;
+mod cursor;
 pub mod dyn_session;
 pub mod game_widget;
 pub mod help_content;
@@ -26,6 +27,7 @@ pub mod menu_widget;
 pub mod overlay_stack;
 pub mod play_deal_dialog;
 pub mod seed_gen_window;
+mod theme;
 pub mod title_widget;
 pub mod toast;
 
@@ -42,14 +44,19 @@ use title_widget::TitleWidget;
 
 use crate::render::CardSpriteAtlas;
 
-/// CascadiaCode bundled into the binary.
-const FONT_BYTES: &[u8] = include_bytes!("../../assets/CascadiaCode.ttf");
+/// Nunito bundled into the binary.
+// Keep the full suit glyph set in the compact deck and deal codes.
+fn card_font() -> Arc<Font> {
+    thread_local! { static CARD:Arc<Font>=Arc::new(Font::from_slice(include_bytes!("../../assets/CascadiaCode.ttf")).unwrap()); }
+    CARD.with(Arc::clone)
+}
+const FONT_BYTES: &[u8] = include_bytes!("../../assets/Nunito_Regular.ttf");
 /// Font Awesome (private-use glyphs only, no Latin coverage) bundled
 /// in. Loaded as a separate [`Font`] so widgets can fall back to it
 /// when rendering icon code points from [`crate::ui::icons`].
 const FA_FONT_BYTES: &[u8] = include_bytes!("../../assets/fa.ttf");
 
-/// Load the UI text font (CascadiaCode). Public so a shell can hand the same face to
+/// Load the UI text font (Nunito). Public so a shell can hand the same face to
 /// sheets it stacks over the app (see [`build_solitaire_app_with`]).
 pub fn load_default_font() -> Arc<Font> {
     Arc::new(Font::from_slice(FONT_BYTES).expect("solitaire default font"))
@@ -73,27 +80,27 @@ fn solitaire_visuals() -> agg_gui::theme::Visuals {
     // Dark-green chrome bar. `AppRootWidget` fills the whole top strip
     // with this same `top_bar_bg` so the menu area (which the MenuBar
     // paints behind itself) and the HUD area read as one continuous bar.
-    v.top_bar_bg = Color::from_rgb8(0x09, 0x52, 0x2c);
+    v.top_bar_bg = theme::PINE;
     v.bg_color = Color::from_rgb8(0x06, 0x3a, 0x1f);
     v.panel_fill = Color::from_rgb8(0x12, 0x33, 0x21);
     // Menu popups + dialog windows: dark green panel matching the
     // PANEL_BG used by `play_deal_dialog`.
-    v.window_fill = Color::from_rgb8(0x1a, 0x2c, 0x20);
+    v.window_fill = crate::ui::theme::PINE;
     v.window_title_fill = Color::from_rgb8(0x12, 0x22, 0x18);
     v.window_title_fill_drag = Color::from_rgb8(0x18, 0x2c, 0x20);
     v.window_stroke = Color::from_rgba8(0xff, 0xff, 0xff, 0x40);
-    v.window_title_text = Color::from_rgb8(0xff, 0xd7, 0x00);
+    v.window_title_text = crate::ui::theme::GOLD;
     // Hover / active accent: brighter green so the highlight reads
     // against the dark felt background. Matches BTN_BG_HOVER.
-    let accent = Color::from_rgb8(0x29, 0x68, 0x3e);
+    let accent = crate::ui::theme::HOVER;
     v.accent = accent;
     v.accent_hovered = Color::from_rgb8(0x36, 0x82, 0x4e);
-    v.accent_pressed = Color::from_rgb8(0x18, 0x3d, 0x24);
+    v.accent_pressed = crate::ui::theme::FELT;
     v.accent_focus = Color::from_rgba8(0x29, 0x68, 0x3e, 0x73);
     v.widget_stroke_active = v.accent_pressed;
     // Subtle widget surface for muted Buttons, ToggleSwitch tracks.
-    v.widget_bg = Color::from_rgb8(0x1f, 0x4d, 0x2e);
-    v.widget_bg_hovered = Color::from_rgb8(0x29, 0x68, 0x3e);
+    v.widget_bg = crate::ui::theme::CONTROL;
+    v.widget_bg_hovered = crate::ui::theme::HOVER;
     v.widget_stroke = Color::from_rgba8(0xff, 0xff, 0xff, 0x55);
     // Selection (text fields, list rows): translucent gold to match
     // the title / hint accent in the play-deal dialog.
@@ -125,7 +132,7 @@ pub fn build_solitaire_app_with(overlays: Vec<Box<dyn agg_gui::Widget>>) -> (App
     // Seed an empty stand-in atlas at default card dimensions. The
     // first `GameWidget::paint` after a session starts replaces it with
     // one matching the active variant's actual screen-space card size.
-    let atlas = CardSpriteAtlas::build(&font, 90.0, 126.0, 1.0);
+    let atlas = CardSpriteAtlas::build(&card_font(), 90.0, 126.0, 1.0);
 
     let title = TitleWidget::new(model.clone(), font.clone());
     let game = GameWidget::new(model.clone(), font.clone(), atlas);

@@ -24,27 +24,10 @@ const CASCADE_FIRST: PileId = 8;
 const CASCADE_LAST: PileId = 15;
 
 const N_CASCADES: usize = 8;
-/// Total columns in the side-column arrangement: 2 left (free cells
-/// 2x2) + 8 cascades + 2 right (foundations 2x2).
-const SIDE_COLS: usize = 12;
-/// Total columns in the stacked side-column arrangement: 1 left (4
-/// cells in ONE overlapping column) + 8 cascades + 1 right (4
-/// foundations in ONE overlapping column). Two fewer columns than
-/// [`SIDE_COLS`], so cards get wider whenever width binds.
-const STACKED_COLS: usize = 10;
 /// Vertical budget in card-heights for the top-row layout — sized for a
 /// typical cascade depth. Deeper cascades compress their fan
 /// (`Pile::max_fan_extent`) rather than shrinking every card.
 const VERT_BUDGET_CARDS: f64 = 4.0;
-/// Vertical budget in card-heights for the side-column layouts (the
-/// cascades span the full playfield height).
-const SIDE_BUDGET_CARDS: f64 = 3.2;
-/// FLOOR for the stacked side-column step (cells & foundations), as a
-/// fraction of card height. `stacked_side_step` spreads the 4 slots
-/// wider than this when the column has room; this is the cramped-
-/// viewport minimum.
-const STACKED_STEP: f64 = 0.28;
-
 pub struct FreeCell {
     /// When `Some(n)`, `deal()` reproduces Microsoft FreeCell game
     /// #n via `super::ms_freecell::deal_columns(n)` and ignores the
@@ -55,6 +38,26 @@ pub struct FreeCell {
 }
 
 impl FreeCell {
+    // A two can be blocked by its ace. Keep scanning other columns
+    // and free cells, then reconsider it after each automatic move.
+    fn foundation_move(&self, piles: &PileSet, low_only: bool) -> Option<Move> {
+        for src in (CASCADE_FIRST..=CASCADE_LAST).chain(CELL_FIRST..=CELL_LAST) {
+            let Some(top) = piles.get(src).top() else {
+                continue;
+            };
+            if low_only && !matches!(top.rank, Rank::Ace | Rank::Two) {
+                continue;
+            }
+            for dst in FOUND_FIRST..=FOUND_LAST {
+                let m = Move::simple(src, 1, dst);
+                if self.legal_move(piles, &m) {
+                    return Some(m);
+                }
+            }
+        }
+        None
+    }
+
     pub const fn new() -> Self {
         Self {
             ms_game_number: None,
@@ -133,190 +136,94 @@ fn max_movable(piles: &PileSet, dest: PileId) -> usize {
 
 impl GameRules for FreeCell {
     fn pile_layout(&self, rect: Rect) -> Vec<PileSlot> {
-        // Three candidate arrangements — the classic top row (8 cols,
-        // cells + foundations above the cascades), a side-column layout
-        // (12 cols: cells 2x2 left, cascades center, foundations 2x2
-        // right), and a stacked side-column layout (10 cols: cells and
-        // foundations each collapse into one overlapping column, giving
-        // the cascades wider cards). Whichever yields the larger card
-        // wins; ties prefer TopRow, then SideColumns, then SideStacked.
+        // Keep all eight slots individually visible above the
+        // cascades, even when a wide window could fit larger cards at the sides.
+        // On landscape phones leave room for two full cards and
+        // six exposed ranks while keeping the top row easy to tap.
+        let (row_gap, vert_budget) = if super::wide_touch_board(rect) {
+            (6.0, 2.95)
+        } else {
+            (12.0, VERT_BUDGET_CARDS)
+        };
         let (fit, arrangement, budget) = super::pick_board_fit(
             rect,
             10.0,
-            12.0,
-            &[
-                super::BoardCandidate {
-                    arrangement: super::BoardArrangement::TopRow,
-                    cols: N_CASCADES,
-                    vert_budget: VERT_BUDGET_CARDS,
-                },
-                super::BoardCandidate {
-                    arrangement: super::BoardArrangement::SideColumns,
-                    cols: SIDE_COLS,
-                    vert_budget: SIDE_BUDGET_CARDS,
-                },
-                super::BoardCandidate {
-                    arrangement: super::BoardArrangement::SideStacked,
-                    cols: STACKED_COLS,
-                    vert_budget: SIDE_BUDGET_CARDS,
-                },
-            ],
+            row_gap,
+            &[super::BoardCandidate {
+                arrangement: super::BoardArrangement::TopRow,
+                cols: N_CASCADES,
+                vert_budget,
+            }],
         );
-        // Stretch cascade fan steps into leftover vertical space (width-
-        // bound portrait viewports); deep cascades compress back via
-        // `max_fan_extent` below.
-        let fan_scale = super::tableau_fan_scale(rect, &fit, arrangement, 12.0, budget);
-        // Vertical space the cascades may use — TopRow reserves a
-        // card-height (plus a gap) for the top row; side layouts span
-        // the full playfield.
-        let tableau_extent = if arrangement == super::BoardArrangement::TopRow {
-            rect.height - fit.card_h - 12.0
-        } else {
-            rect.height
-        };
+        let fan_scale = super::tableau_fan_scale(rect, &fit, arrangement, row_gap, budget);
+        let tableau_extent = rect.height - fit.row_pitch;
         let (card_w, card_h) = (fit.card_w, fit.card_h);
+        // Show the whole corner index on large cards. On phones, use
+        // spare height for larger tap targets. Allow eight exposed steps
+        // before a longer cascade needs to compress to fit.
+        let fan_scale = if card_h > 0.0 {
+            let step = (0.28 * card_h)
+                .max(36.0)
+                .min(0.6 * card_h)
+                .min((tableau_extent - card_h) / 8.0);
+            fan_scale.max(step / (crate::piles::FAN_DOWN_FACE_UP * card_h))
+        } else {
+            fan_scale
+        };
         let col_pitch = fit.col_pitch;
+        // Keep the outer edges flush with the tableau. Reclaim a little
+        // space from each inner gutter to separate cells from foundations.
+        let inset = (col_pitch - card_w) * 0.4;
         let left = fit.left;
         let top_row_origin_y = fit.top_row_origin_y;
-        let mk = |id: PileId, kind: PileKind, layout: PileLayout, col: f64, base_y: f64| {
+        let mk = |id: PileId, kind: PileKind, layout: PileLayout, col: u8, base_y: f64| {
+            let offset = match kind {
+                PileKind::Cell => -f64::from(col) * inset,
+                PileKind::Foundation => f64::from(7 - col) * inset,
+                _ => 0.0,
+            };
             PileSlot::new(
                 id,
                 kind,
                 layout,
-                left + col * col_pitch,
+                left + f64::from(col) * col_pitch + offset,
                 base_y,
                 card_w,
                 card_h,
             )
         };
         let mut out = Vec::with_capacity(16);
-        match arrangement {
-            super::BoardArrangement::TopRow => {
-                let tableau_origin_y = top_row_origin_y - fit.row_pitch;
-                for i in 0..4u8 {
-                    out.push(mk(
-                        CELL_FIRST + i,
-                        PileKind::Cell,
-                        PileLayout::Stacked,
-                        i as f64,
-                        top_row_origin_y,
-                    ));
-                }
-                for i in 0..4u8 {
-                    out.push(mk(
-                        FOUND_FIRST + i,
-                        PileKind::Foundation,
-                        PileLayout::Stacked,
-                        (4 + i) as f64,
-                        top_row_origin_y,
-                    ));
-                }
-                for i in 0..N_CASCADES as u8 {
-                    out.push(
-                        mk(
-                            CASCADE_FIRST + i,
-                            PileKind::Tableau,
-                            PileLayout::FannedDown,
-                            i as f64,
-                            tableau_origin_y,
-                        )
-                        .with_fan_scale(fan_scale)
-                        .with_max_fan_extent(tableau_extent),
-                    );
-                }
-            }
-            super::BoardArrangement::SideColumns => {
-                // Left two columns: free cells in a 2x2 grid; right
-                // two columns: foundations in a 2x2 grid. Both grids'
-                // top rows sit flush with the playfield top; the
-                // cascades span the full height in between.
-                for i in 0..4u8 {
-                    out.push(mk(
-                        CELL_FIRST + i,
-                        PileKind::Cell,
-                        PileLayout::Stacked,
-                        (i % 2) as f64,
-                        top_row_origin_y - (i / 2) as f64 * fit.row_pitch,
-                    ));
-                }
-                for i in 0..4u8 {
-                    out.push(mk(
-                        FOUND_FIRST + i,
-                        PileKind::Foundation,
-                        PileLayout::Stacked,
-                        (10 + i % 2) as f64,
-                        top_row_origin_y - (i / 2) as f64 * fit.row_pitch,
-                    ));
-                }
-                for i in 0..N_CASCADES as u8 {
-                    out.push(
-                        mk(
-                            CASCADE_FIRST + i,
-                            PileKind::Tableau,
-                            PileLayout::FannedDown,
-                            (2 + i) as f64,
-                            top_row_origin_y,
-                        )
-                        .with_fan_scale(fan_scale)
-                        .with_max_fan_extent(tableau_extent),
-                    );
-                }
-            }
-            super::BoardArrangement::SideStacked => {
-                // Both the cell column (col 0) and foundation column
-                // (col 9) stack 4 slots with overlapping origins. The
-                // step spreads the 4 slots across the full column height
-                // instead of clustering them at the top.
-                let stack_step =
-                    super::stacked_side_step(rect.height, card_h, 4, card_h * STACKED_STEP);
-                // Left column (col 0): 4 free cells stacked with
-                // overlapping origins, stepping downward from the top.
-                // Only the first (lowest-id) cell shows an empty
-                // placeholder; the rest paint nothing until filled so the
-                // group reads as a single socket, not a ladder.
-                for i in 0..4u8 {
-                    let mut slot = mk(
-                        CELL_FIRST + i,
-                        PileKind::Cell,
-                        PileLayout::Stacked,
-                        0.0,
-                        top_row_origin_y - i as f64 * stack_step,
-                    );
-                    if i > 0 {
-                        slot = slot.with_hidden_empty_slot();
-                    }
-                    out.push(slot);
-                }
-                // Right column (col 9): 4 foundations stacked the same
-                // way — again only the first slot shows a placeholder.
-                for i in 0..4u8 {
-                    let mut slot = mk(
-                        FOUND_FIRST + i,
-                        PileKind::Foundation,
-                        PileLayout::Stacked,
-                        9.0,
-                        top_row_origin_y - i as f64 * stack_step,
-                    );
-                    if i > 0 {
-                        slot = slot.with_hidden_empty_slot();
-                    }
-                    out.push(slot);
-                }
-                // Cascades: columns 1..=8, full playfield height.
-                for i in 0..N_CASCADES as u8 {
-                    out.push(
-                        mk(
-                            CASCADE_FIRST + i,
-                            PileKind::Tableau,
-                            PileLayout::FannedDown,
-                            (1 + i) as f64,
-                            top_row_origin_y,
-                        )
-                        .with_fan_scale(fan_scale)
-                        .with_max_fan_extent(tableau_extent),
-                    );
-                }
-            }
+        let tableau_origin_y = top_row_origin_y - fit.row_pitch;
+        for i in 0..4u8 {
+            out.push(mk(
+                CELL_FIRST + i,
+                PileKind::Cell,
+                PileLayout::Stacked,
+                i,
+                top_row_origin_y,
+            ));
+        }
+        for i in 0..4u8 {
+            out.push(mk(
+                FOUND_FIRST + i,
+                PileKind::Foundation,
+                PileLayout::Stacked,
+                4 + i,
+                top_row_origin_y,
+            ));
+        }
+        for i in 0..N_CASCADES as u8 {
+            out.push(
+                mk(
+                    CASCADE_FIRST + i,
+                    PileKind::Tableau,
+                    PileLayout::FannedDown,
+                    i,
+                    tableau_origin_y,
+                )
+                .with_fan_scale(fan_scale)
+                .with_max_fan_extent(tableau_extent),
+            );
         }
         out
     }
@@ -367,6 +274,11 @@ impl GameRules for FreeCell {
             return false;
         }
 
+        // Pulling these back would immediately send them up again.
+        if is_foundation(m.from) && matches!(moved[0].rank, Rank::Ace | Rank::Two) {
+            return false;
+        }
+
         // Foundation destination — single card, same suit ascending,
         // Ace onto empty.
         if is_foundation(m.to) {
@@ -404,27 +316,12 @@ impl GameRules for FreeCell {
         false
     }
 
+    fn after_move(&self, piles: &PileSet) -> Option<Move> {
+        self.foundation_move(piles, true)
+    }
+
     fn auto_complete_step(&self, piles: &PileSet) -> Option<Move> {
-        // No face-down cards in FreeCell, so once every card on the board
-        // ranks safely (roughly: every card is at most 2 ranks above the
-        // smallest foundation top), auto-complete moves cards up. For a
-        // first cut we only auto-flush when SOMETHING is one rank above
-        // every foundation's top, which is conservative but safe.
-        for src in (CASCADE_FIRST..=CASCADE_LAST).chain(CELL_FIRST..=CELL_LAST) {
-            let p = piles.get(src);
-            let Some(top) = p.top() else { continue };
-            for fid in FOUND_FIRST..=FOUND_LAST {
-                let f = piles.get(fid);
-                let ok = match f.top() {
-                    None => top.rank == Rank::Ace,
-                    Some(ftop) => same_suit_ascending(ftop, top),
-                };
-                if ok {
-                    return Some(Move::simple(src, 1, fid));
-                }
-            }
-        }
-        None
+        self.foundation_move(piles, false)
     }
 
     fn is_won(&self, piles: &PileSet) -> bool {
