@@ -309,7 +309,7 @@ impl Search {
             step: DEAL_STEP,
         });
         let mut steps = Vec::new();
-        let mut rows = stock.chunks_exact(N_CASCADES);
+        let mut rows = stock.as_chunks::<N_CASCADES>().0.iter();
         let mut begin = 0;
         loop {
             seen.clear();
