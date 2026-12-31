@@ -533,6 +533,8 @@ impl Widget for TitleWidget {
                 }
             }
             Event::MouseMove { pos } => self.hover = Some(*pos),
+            // The press ended without a release.
+            Event::MouseCaptureLost => self.press = None,
             _ => return EventResult::Ignored,
         }
         agg_gui::animation::request_draw();

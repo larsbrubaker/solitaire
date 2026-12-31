@@ -118,6 +118,14 @@ impl Widget for Collection {
         self.cursor.paint(ctx);
     }
     fn on_event(&mut self, event: &Event) -> EventResult {
+        // The press ended without a release. This also comes when the screen
+        // changed under it, so before asking whether this one shows.
+        if matches!(event, Event::MouseCaptureLost) {
+            self.press = None;
+            self.drag = None;
+            agg_gui::animation::request_draw();
+            return EventResult::Ignored;
+        }
         if !self.is_visible() {
             return EventResult::Ignored;
         }

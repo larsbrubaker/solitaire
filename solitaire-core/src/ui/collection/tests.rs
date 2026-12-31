@@ -553,3 +553,27 @@ fn marlin_card_motion_and_reduced_motion_leave_the_same_hand() {
         assert_eq!(h.model.borrow().collection_board().unwrap().cards, cards);
     }
 }
+
+#[test]
+fn a_press_without_a_release_is_called_off() {
+    let mut t = Harness::playing(1024, 768, "clock");
+    let p = t.table_center();
+    let y = t.size.height - p.y;
+    t.app
+        .on_mouse_down(p.x, y, MouseButton::Left, Modifiers::default());
+    t.app.on_window_deactivated();
+    t.app.on_window_activated();
+    t.app
+        .on_mouse_up(p.x, y, MouseButton::Left, Modifiers::default());
+    assert_eq!(t.undo_count(), 0, "the release played a card");
+
+    // Hidden while pressed, it hears of the loss when it is no longer
+    // visible.
+    let font = crate::ui::load_default_font();
+    let mut table = Collection::new(t.model.clone(), font);
+    table.press = Some(p);
+    table.drag = Some((Vec::new(), p));
+    t.model.borrow_mut().back_to_title();
+    table.on_event(&Event::MouseCaptureLost);
+    assert!(table.press.is_none() && table.drag.is_none());
+}

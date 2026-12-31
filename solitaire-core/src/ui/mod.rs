@@ -23,6 +23,8 @@ pub mod help_widget;
 pub mod hud_widget;
 pub mod icons;
 pub mod layout;
+#[cfg(test)]
+mod lost_press_tests;
 pub mod menu_widget;
 pub mod overlay_stack;
 pub mod play_deal_dialog;
