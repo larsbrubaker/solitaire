@@ -28,15 +28,10 @@ impl GameWidget {
         if moves.is_empty() {
             return false;
         }
-        // Detect Klondike's waste→stock recycle: a single move whose
-        // SOURCE is a different pile from the one we clicked, that
-        // takes the whole pile and reverses it. That's our cue to
+        // Klondike's waste→stock recycle is our cue to
         // animate the ENTIRE waste flipping as one 3-D deck box,
         // rather than as N per-card flights.
-        let is_recycle = moves.len() == 1
-            && moves[0].from != pile_id
-            && moves[0].reverse_order
-            && moves[0].flip_moved;
+        let is_recycle = moves.len() == 1 && animations::is_klondike_recycle(piles, &moves[0]);
         let single_move_animation = if !is_recycle && moves.len() == 1 {
             let m = moves[0];
             let move_sources = animations::snapshot_move_sources(piles, &m);

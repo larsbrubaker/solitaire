@@ -17,16 +17,22 @@ use crate::games::winnable_seeds::MS_FREECELL_MAX;
 const MS_FREECELL_MAX_U64: u64 = MS_FREECELL_MAX as u64;
 use crate::games::klondike::Klondike;
 use crate::games::moms::MomsSolitaire;
-use crate::games::spider::{best_spider_hint, Spider, SpiderHint};
+use crate::games::spider::{Spider, SpiderHint};
 use crate::games::GameKind;
 use crate::session::GameSession;
 use crate::settings::{PerfWindowState, UserSettings};
 
+use super::collection::Command;
 use super::dyn_session::DynGameSession;
 
+mod auto_finish;
+mod collection;
 mod hints;
 #[cfg(test)]
 mod tests;
+
+pub use auto_finish::AutoFinish;
+pub use collection::CollectionDeal;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Screen {
@@ -45,6 +51,8 @@ pub enum Screen {
 pub enum HelpKind {
     Rules(GameKind),
     About(GameKind),
+    /// Rules and record of the More Games collection's current game.
+    Collection,
     AboutSuite,
 }
 
@@ -66,6 +74,8 @@ pub enum ConfirmAction {
     ApplyFreeCellWinnableOnly(bool),
     /// Toggle for Klondike's "Winnable deals only".
     ApplyKlondikeWinnableOnly(bool),
+    /// Dealing a More Games hand again.
+    Collection(CollectionDeal),
 }
 
 pub struct AppModel {
@@ -91,6 +101,13 @@ pub struct AppModel {
     /// When true, Klondike new-deal picks a seed from the bundled
     /// solver-verified winnable list instead of a random seed.
     pub klondike_winnable_only: bool,
+    /// When true, a FreeCell board with nothing left but cards to put up
+    /// plays itself out. Set through `set_freecell_auto_finish`.
+    pub freecell_auto_finish: bool,
+    /// How far that has got on the hand now on the table.
+    pub auto_finish: AutoFinish,
+    /// The lines of play that hints follow, for this hand.
+    hinters: hints::Hinters,
     /// Open Help dialog, if any. The `HelpDialog` widget reads this and
     /// paints the corresponding markdown content as a modal overlay.
     pub help: Option<HelpKind>,
@@ -111,7 +128,7 @@ pub struct AppModel {
     /// the next click to land on a King — that King will be swapped
     /// into the gap. `None` means no king-pickup is in progress.
     pub moms_waiting_king_at: Option<crate::piles::PileId>,
-    /// Spider-only: most recent hint produced by the Hint button.
+    /// The most recent hint, in any game that has them, produced by the Hint button.
     /// `None` when no hint is active. Cleared on every move/undo and
     /// when the active game changes.
     pub spider_hint: Option<SpiderHint>,
@@ -153,6 +170,8 @@ pub struct AppModel {
     /// [`AppModel::mark_won`], cleared whenever a hand is dealt, so
     /// undoing out of a win and winning again stays one win.
     win_reported: bool,
+    /// The More Games collection, loaded the first time it is opened.
+    pub(super) collection: Option<super::collection::CollectionState>,
 }
 
 impl AppModel {
@@ -176,6 +195,9 @@ impl AppModel {
             spider_winnable_only: s.spider_winnable_only,
             freecell_winnable_only: s.freecell_winnable_only,
             klondike_winnable_only: s.klondike_winnable_only,
+            freecell_auto_finish: s.freecell_auto_finish,
+            auto_finish: AutoFinish::Idle,
+            hinters: hints::Hinters::default(),
             help: None,
             confirm: None,
             play_deal_dialog_open: false,
@@ -189,6 +211,7 @@ impl AppModel {
             show_seed_gen_window: Rc::new(Cell::new(false)),
             frame_history: shared_frame_history(),
             win_reported: false,
+            collection: None,
         }
     }
 
@@ -212,6 +235,7 @@ impl AppModel {
             spider_winnable_only: self.spider_winnable_only,
             freecell_winnable_only: self.freecell_winnable_only,
             klondike_winnable_only: self.klondike_winnable_only,
+            freecell_auto_finish: self.freecell_auto_finish,
             perf_window,
         }
         .save();
@@ -328,6 +352,7 @@ impl AppModel {
                 self.save_settings();
                 self.start_game(GameKind::Klondike);
             }
+            ConfirmAction::Collection(deal) => self.deal_collection(deal),
         }
     }
 
@@ -338,7 +363,7 @@ impl AppModel {
     /// Open the "Play deal number…" modal. No-op when no game is
     /// active (the user reaches it from the Game menu).
     pub fn open_play_deal_dialog(&mut self) {
-        if self.session.is_some() {
+        if self.session.is_some() || self.collection_board().is_some() {
             self.play_deal_dialog_open = true;
         }
     }
@@ -351,6 +376,9 @@ impl AppModel {
     /// successful jump (dialog closes), `Err(msg)` to display in
     /// the dialog when the input doesn't fit the active variant.
     pub fn commit_play_deal_dialog(&mut self, input: &str) -> Result<(), &'static str> {
+        if self.collection_board().is_some() {
+            return self.commit_collection_code(input);
+        }
         let Some(kind) = self.kind else {
             return Err("No active game");
         };
@@ -377,6 +405,8 @@ impl AppModel {
 
     fn game_in_progress_has_moves(&self) -> bool {
         self.screen == Screen::Game
+            // Won already, with the last cards still in flight.
+            && !self.auto_finish_playing()
             && self
                 .session
                 .as_ref()
@@ -384,6 +414,8 @@ impl AppModel {
     }
 
     pub fn start_game_with_seed(&mut self, kind: GameKind, seed: u64) {
+        self.settle_auto_finish();
+        self.hinters = hints::Hinters::default();
         let session: Box<dyn DynGameSession> = match kind {
             GameKind::Klondike => Box::new(GameSession::new(
                 Klondike::with_draw_count(self.klondike_draw_count),
@@ -433,13 +465,15 @@ impl AppModel {
     /// (`try_single_click_move`), a double click to a foundation
     /// (`try_double_click_to_foundation`) and Mom's click on a gap
     /// (`try_moms_click`). In this model: Mom's Shuffle
-    /// (`try_moms_shuffle`). A click on the stock never finishes a hand, so
+    /// (`try_moms_shuffle`), and FreeCell playing itself out
+    /// (`settle_auto_finish`). A click on the stock never finishes a hand, so
     /// it does not call this.
     ///
     /// Undo keeps the hand, so winning it again after an undo announces
     /// nothing more; a new deal, a restart or a jump to a deal number deals
     /// a fresh hand (`start_game_with_seed`), whose win is announced again.
     pub fn mark_won(&mut self) {
+        self.auto_finish = AutoFinish::Idle;
         self.screen = Screen::Won;
         if self.win_reported {
             return;
@@ -453,7 +487,12 @@ impl AppModel {
 
     /// Keep the board, win banner and pending input in sync for every Undo entry point.
     pub fn undo(&mut self) {
+        if self.collection_board().is_some() {
+            return self.send_collection(Command::Undo);
+        }
         self.moms_waiting_king_at = None;
+        // Not again until the player's next move.
+        self.auto_finish = AutoFinish::Idle;
         self.clear_spider_hint();
         self.hud_hamburger_open = false;
         if let Some(session) = self.session.as_mut() {
@@ -465,6 +504,9 @@ impl AppModel {
 
     /// Restart the current deal — same kind, same seed, fresh shuffle.
     pub fn restart_current_deal(&mut self) {
+        if self.collection_board().is_some() {
+            return self.request_collection_deal(CollectionDeal::Restart);
+        }
         let Some(kind) = self.kind else { return };
         let Some(seed) = self.session.as_ref().map(|s| s.seed()) else {
             return;
@@ -598,6 +640,7 @@ impl AppModel {
     }
 
     pub fn back_to_title(&mut self) {
+        self.settle_auto_finish();
         self.session = None;
         self.kind = None;
         self.screen = Screen::Title;

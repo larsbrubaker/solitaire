@@ -176,6 +176,8 @@ impl GameWidget {
                 // The last card can go up by a double click too.
                 if session.is_won() {
                     model.mark_won();
+                } else {
+                    model.player_moved();
                 }
                 model.spider_hint = None;
                 agg_gui::animation::request_draw();
@@ -358,6 +360,8 @@ impl GameWidget {
         // Win check.
         if session.is_won() {
             model.mark_won();
+        } else if applied {
+            model.player_moved();
         }
         if applied {
             model.spider_hint = None;
@@ -380,6 +384,8 @@ impl GameWidget {
         animations::queue_recorded_move_animations(&mut self.animations, &records, now, true);
         if session.is_won() {
             model.mark_won();
+        } else {
+            model.player_moved();
         }
         model.spider_hint = None;
         agg_gui::animation::request_draw();

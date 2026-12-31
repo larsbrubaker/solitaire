@@ -12,6 +12,70 @@
 //! `Screen::Title` where the session is gone entirely — both report
 //! not-won), so a fresh win after any of those celebrates again.
 
+use agg_gui::confetti::ConfettiSystem;
+use agg_gui::draw_ctx::DrawCtx;
+use agg_gui::geometry::Rect;
+use web_time::Instant;
+
+use crate::render::{CONFETTI_COUNT, CONFETTI_PALETTE};
+
+/// The confetti burst over a won board, for `GameWidget` and the More Games
+/// table. Paint-only: input keeps working while it plays.
+#[derive(Default)]
+pub(in crate::ui) struct Celebration {
+    latch: WinLatch,
+    /// The burst now playing, dropped once every flake has expired.
+    confetti: Option<ConfettiSystem>,
+    /// Wall-clock of the previous tick, for the `dt` the simulation
+    /// advances by. `None` on the first frame of a burst (dt = 0).
+    last_tick: Option<Instant>,
+}
+
+impl Celebration {
+    /// Whether a burst is playing and needs more frames.
+    pub fn is_active(&self) -> bool {
+        self.confetti.is_some()
+    }
+
+    /// Call every frame, last. Fires a burst over `area` when `won` first
+    /// turns true, then advances and paints it; any not-won frame (normal
+    /// play, a new deal, another game) drops it so a stale one can't
+    /// linger. `deal_seed` varies the burst without OS randomness.
+    pub fn paint(&mut self, ctx: &mut dyn DrawCtx, won: bool, area: Rect, deal_seed: u64) {
+        match self.latch.observe(won) {
+            CelebrationAction::Fire => {
+                self.confetti = Some(ConfettiSystem::burst(
+                    area,
+                    CONFETTI_COUNT,
+                    CONFETTI_PALETTE,
+                    // Salted so it doesn't mirror the deal's own RNG stream.
+                    deal_seed ^ 0x57E2_D0FF_C0FF_EE01,
+                ));
+                self.last_tick = None;
+            }
+            CelebrationAction::Drop => {
+                self.confetti = None;
+                self.last_tick = None;
+            }
+            CelebrationAction::Keep => {}
+        }
+        if let Some(confetti) = self.confetti.as_mut() {
+            let now = Instant::now();
+            let dt = self
+                .last_tick
+                .map(|prev| now.duration_since(prev).as_secs_f64())
+                .unwrap_or(0.0);
+            self.last_tick = Some(now);
+            if confetti.tick(dt) {
+                confetti.paint(ctx);
+            } else {
+                self.confetti = None;
+                self.last_tick = None;
+            }
+        }
+    }
+}
+
 /// What the widget should do with its confetti this frame, decided from
 /// the current won state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

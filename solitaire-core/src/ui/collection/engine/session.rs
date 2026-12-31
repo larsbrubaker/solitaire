@@ -2,11 +2,12 @@
 use super::*;
 use std::collections::HashMap;
 #[derive(Clone)]
-pub(crate) enum Command {
+pub(in crate::ui) enum Command {
     Open(String, u32),
-    Deal(Option<u32>),
-    Code(String),
-    Variant,
+    /// Deal this seed, or the current one again.
+    Deal(Option<i64>),
+    /// Deal the current seed under another of the game's variant choices.
+    Variant(usize),
     Click(f64, f64),
     Button(usize),
     Undo,
@@ -59,14 +60,11 @@ impl Engine {
         let t = &hand.t;
         match msg {
             Command::Open(..) => {}
-            Command::Code(s) => {
-                *hand = Hand::new(t.g, parse_id(&s).ok_or("Invalid deal code")?, t.opt)
-            }
-            Command::Deal(seed) => *hand = Hand::new(t.g, seed.map_or(t.seed, i64::from), t.opt),
-            Command::Variant => {
-                let o = &t.g.options[0];
-                let next = (t.opt + 1) % o.choices.len();
-                self.history[t.id()][&o.id] = o.choices[next].1.clone();
+            Command::Deal(seed) => *hand = Hand::new(t.g, seed.unwrap_or(t.seed), t.opt),
+            Command::Variant(next) => {
+                let o = t.g.options.first().ok_or("No variants")?;
+                self.history[t.id()][&o.id] =
+                    o.choices.get(next).ok_or("No such variant")?.1.clone();
                 *hand = Hand::new(t.g, t.seed, next);
             }
             Command::Undo => hand.undo(),

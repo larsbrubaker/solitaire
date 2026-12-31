@@ -25,8 +25,10 @@ use agg_gui::widgets::menu::{
 use crate::cards::Suit;
 use crate::games::GameKind;
 
-use super::app_model::{AppModel, HelpKind, SharedModel};
+use super::app_model::{AppModel, CollectionDeal, HelpKind, SharedModel};
 use super::layout;
+
+mod collection;
 
 /// Snapshot of every `AppModel` field that affects the menu's text or
 /// radio state. The hosts compare a freshly-computed snapshot against
@@ -34,7 +36,7 @@ use super::layout;
 /// anything changed — without this, switching Spider from 4-suit to
 /// 1-suit via the Options menu left the "● 2 Suits" / "● 4 Suits"
 /// radio dots stale (the radios were locked in at construction).
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct MenuSnapshot {
     kind: Option<GameKind>,
     klondike_draw_count: u8,
@@ -43,6 +45,7 @@ struct MenuSnapshot {
     spider_winnable_only: bool,
     freecell_winnable_only: bool,
     klondike_winnable_only: bool,
+    freecell_auto_finish: bool,
     /// Active session's seed — drives the deal-info row in the
     /// Game menu so it rebuilds when New Deal fires.
     session_seed: Option<u64>,
@@ -52,6 +55,8 @@ struct MenuSnapshot {
     /// Whether a game is currently being played — drives whether
     /// Undo / Hint / Shuffle appear in the Game menu.
     in_game: bool,
+    /// The More Games game on the table, if any.
+    collection: Option<collection::Snapshot>,
 }
 
 impl MenuSnapshot {
@@ -64,9 +69,11 @@ impl MenuSnapshot {
             spider_winnable_only: model.spider_winnable_only,
             freecell_winnable_only: model.freecell_winnable_only,
             klondike_winnable_only: model.klondike_winnable_only,
+            freecell_auto_finish: model.freecell_auto_finish,
             show_performance_window: model.show_performance_window.get(),
             in_game: model.session.is_some(),
             session_seed: model.session.as_ref().map(|s| s.seed()),
+            collection: collection::Snapshot::from(model),
         }
     }
 }
@@ -123,7 +130,7 @@ fn build_menu_bar(model: SharedModel, font: Arc<Font>, orientation: MenuOrientat
 /// compact and matches the "hamburger of menus" pattern.
 fn build_menus(model: &AppModel) -> Vec<TopMenu> {
     let mut items: Vec<MenuEntry> = Vec::new();
-    if model.session.is_some() {
+    if model.session.is_some() || model.collection_board().is_some() {
         items.push(MenuItem::submenu("Game", game_menu_items(model)).into());
     }
     items.push(MenuItem::submenu("Options", options_menu_items(model, model.kind)).into());
@@ -132,6 +139,9 @@ fn build_menus(model: &AppModel) -> Vec<TopMenu> {
 }
 
 fn game_menu_items(model: &AppModel) -> Vec<MenuEntry> {
+    if let Some(board) = model.collection_board() {
+        return collection::game_items(board);
+    }
     let mut items: Vec<MenuEntry> = Vec::new();
     if model.session.is_some() {
         items.push(
@@ -140,7 +150,7 @@ fn game_menu_items(model: &AppModel) -> Vec<MenuEntry> {
                 .into(),
         );
         match model.kind {
-            Some(GameKind::Spider) | Some(GameKind::Klondike) => {
+            Some(GameKind::Spider | GameKind::Klondike | GameKind::FreeCell) => {
                 items.push(MenuItem::action("Hint", "hint").shortcut("H").into());
             }
             Some(GameKind::MomsSolitaire) => {
@@ -194,6 +204,10 @@ fn help_menu_items(model: &AppModel) -> Vec<MenuEntry> {
         let label = format!("About {}\u{2026}", kind.display_name());
         items.push(MenuItem::action(label, "help-about").into());
     }
+    if let Some(board) = model.collection_board() {
+        let label = format!("About {}\u{2026}", board.title);
+        items.push(MenuItem::action(label, "help-about").into());
+    }
     items.push(MenuItem::action("About\u{2026}", "help-about-suite").into());
     items
 }
@@ -228,6 +242,12 @@ fn options_menu_items(model: &AppModel, kind: Option<GameKind>) -> Vec<MenuEntry
             items.push(
                 MenuItem::action("Winnable deals only", "freecell-winnable-only")
                     .radio(model.freecell_winnable_only)
+                    .keep_open()
+                    .into(),
+            );
+            items.push(
+                MenuItem::action("Auto-finish", "freecell-auto-finish")
+                    .radio(model.freecell_auto_finish)
                     .keep_open()
                     .into(),
             );
@@ -280,6 +300,9 @@ fn options_menu_items(model: &AppModel, kind: Option<GameKind>) -> Vec<MenuEntry
         }
         _ => {}
     }
+    if let Some(board) = model.collection_board() {
+        items.extend(collection::option_items(board));
+    }
     items.push(MenuItem::action("Toggle Fullscreen", "toggle-fullscreen").into());
     items.push(MenuEntry::Separator);
     items.push(debug_menu(model).into());
@@ -331,6 +354,8 @@ fn handle_action(model: &mut AppModel, action: &str) {
         "new-deal" => {
             if let Some(kind) = model.kind {
                 model.request_new_deal(kind);
+            } else {
+                model.request_collection_deal(CollectionDeal::New);
             }
         }
         "restart" => model.restart_current_deal(),
@@ -342,12 +367,16 @@ fn handle_action(model: &mut AppModel, action: &str) {
         "spider-4-suit" => model.set_spider_suit_count(4),
         "spider-winnable-only" => model.set_spider_winnable_only(!model.spider_winnable_only),
         "freecell-winnable-only" => model.set_freecell_winnable_only(!model.freecell_winnable_only),
+        "freecell-auto-finish" => model.set_freecell_auto_finish(!model.freecell_auto_finish),
         "klondike-winnable-only" => model.set_klondike_winnable_only(!model.klondike_winnable_only),
         "spider-suit-spades" => spider_set_one_suit(model, Suit::Spades),
         "spider-suit-hearts" => spider_set_one_suit(model, Suit::Hearts),
         "spider-suit-diamonds" => spider_set_one_suit(model, Suit::Diamonds),
         "spider-suit-clubs" => spider_set_one_suit(model, Suit::Clubs),
         "help-rules" => model.help = model.kind.map(HelpKind::Rules),
+        "help-about" if model.collection_board().is_some() => {
+            model.help = Some(HelpKind::Collection);
+        }
         "help-about" => model.help = model.kind.map(HelpKind::About),
         "help-about-suite" => model.help = Some(HelpKind::AboutSuite),
         "toggle-fullscreen" => crate::platform::request_toggle_fullscreen(),
@@ -362,7 +391,7 @@ fn handle_action(model: &mut AppModel, action: &str) {
         "stop-seed-generation" => {
             crate::games::seed_generator::stop_seed_generation();
         }
-        _ => {}
+        _ => collection::handle_action(model, action),
     }
 }
 
@@ -700,6 +729,22 @@ mod tests {
         assert!(m.show_performance_window.get());
         handle_action(&mut m, "toggle-performance-window");
         assert!(!m.show_performance_window.get());
+    }
+
+    #[test]
+    fn freecell_has_a_hint_and_an_auto_finish_option() {
+        let mut m = AppModel::new();
+        m.start_game_with_seed(GameKind::FreeCell, 1);
+        let game = MenuItem::submenu("Game", game_menu_items(&m));
+        assert!(visible_action_labels(&game).contains(&"Hint".to_string()));
+        let options = MenuItem::submenu("Options", options_menu_items(&m, m.kind));
+        assert!(visible_action_labels(&options).contains(&"Auto-finish".to_string()));
+
+        let before = MenuSnapshot::from(&m);
+        assert!(m.freecell_auto_finish, "on unless turned off");
+        handle_action(&mut m, "freecell-auto-finish");
+        assert!(!m.freecell_auto_finish);
+        assert!(MenuSnapshot::from(&m) != before, "the dot is redrawn");
     }
 
     fn submenu_labels(items: &[MenuEntry]) -> Vec<String> {

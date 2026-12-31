@@ -26,10 +26,67 @@ const TITLE_BUTTONS_GAP: f64 = 42.0;
 
 const BTN_BG: Color = Color::from_rgb8(0x1f, 0x4d, 0x2e);
 const BTN_BG_HOVER: Color = Color::from_rgb8(0x29, 0x68, 0x3e);
-const BTN_BG_DISABLED: Color = Color::from_rgba8(0x1f, 0x4d, 0x2e, 0x80);
 const BTN_BORDER: Color = Color::from_rgb8(0xff, 0xd7, 0x00);
 const BTN_TEXT: Color = Color::from_rgb8(0xff, 0xff, 0xff);
 const TITLE_COLOR: Color = Color::from_rgb8(0xff, 0xd7, 0x00);
+
+/// One gold-bordered button of the title screen and the More Games list.
+pub(super) fn paint_menu_button(
+    ctx: &mut dyn DrawCtx,
+    font: &Arc<Font>,
+    rect: Rect,
+    label: &str,
+    font_size: f64,
+    hovered: bool,
+) {
+    let Rect {
+        x,
+        y,
+        width: w,
+        height: h,
+    } = rect;
+    ctx.begin_path();
+    ctx.rounded_rect(x, y, w, h, 12.0);
+    ctx.set_fill_color(if hovered { BTN_BG_HOVER } else { BTN_BG });
+    ctx.fill();
+    ctx.begin_path();
+    ctx.rounded_rect(x, y, w, h, 12.0);
+    ctx.set_stroke_color(BTN_BORDER);
+    ctx.set_line_width(2.0);
+    ctx.stroke();
+
+    ctx.set_fill_color(BTN_TEXT);
+    ctx.set_font(font.clone());
+    ctx.set_font_size(font_size);
+    let Some(m) = ctx.measure_text(label) else {
+        return;
+    };
+    let lx = x + (w - m.width) / 2.0;
+    let ly = y + m.centered_baseline_y(h);
+    ctx.fill_text(label, lx, ly);
+}
+
+/// The gold heading of the title screen and the More Games list, centred in
+/// `rect` and shrunk to its width.
+pub(super) fn paint_heading(
+    ctx: &mut dyn DrawCtx,
+    font: &Arc<Font>,
+    label: &str,
+    rect: Rect,
+    size: f64,
+) {
+    ctx.set_fill_color(TITLE_COLOR);
+    ctx.set_font(font.clone());
+    ctx.set_font_size(size);
+    let width = ctx.measure_text(label).map_or(1.0, |m| m.width);
+    ctx.set_font_size(size * (rect.width / width).min(1.0));
+    let Some(metrics) = ctx.measure_text(label) else {
+        return;
+    };
+    let x = rect.x + (rect.width - metrics.width) / 2.0;
+    let y = rect.y + metrics.centered_baseline_y(rect.height);
+    ctx.fill_text(label, x, y);
+}
 
 pub struct TitleWidget {
     bounds: Rect,
@@ -115,7 +172,7 @@ impl TitleWidget {
                 if let Some(kind) = KINDS.get(i) {
                     m.start_game(*kind);
                 } else {
-                    m.screen = Screen::Collection;
+                    m.open_collection();
                 }
                 return true;
             }
@@ -124,51 +181,17 @@ impl TitleWidget {
     }
 
     fn paint_title(&self, ctx: &mut dyn DrawCtx) {
-        let s = self.fit_scale();
-        ctx.set_fill_color(TITLE_COLOR);
-        ctx.set_font(self.font.clone());
-        let label = "Solitaire";
-        let size = TITLE_FONT_SIZE * s;
-        ctx.set_font_size(size);
-        let width = ctx.measure_text(label).map_or(1.0, |m| m.width);
-        ctx.set_font_size(size * (self.playfield().width / width).min(1.0));
-        let Some(metrics) = ctx.measure_text(label) else {
-            return;
-        };
-        let x = (self.bounds.width - metrics.width) / 2.0;
-        let y = self.block_top() - size + metrics.centered_baseline_y(size);
-        ctx.fill_text(label, x, y);
+        let size = TITLE_FONT_SIZE * self.fit_scale();
+        let area = self.playfield();
+        let rect = Rect::new(area.x, self.block_top() - size, area.width, size);
+        paint_heading(ctx, &self.font, "Solitaire", rect, size);
     }
 
-    fn paint_button(&self, ctx: &mut dyn DrawCtx, idx: usize, label: &str, enabled: bool) {
+    fn paint_button(&self, ctx: &mut dyn DrawCtx, idx: usize, label: &str) {
         let (x, y, w, h) = self.button_rect(idx);
-        let bg = if !enabled {
-            BTN_BG_DISABLED
-        } else if self.hover_idx == Some(idx) {
-            BTN_BG_HOVER
-        } else {
-            BTN_BG
-        };
-        ctx.begin_path();
-        ctx.rounded_rect(x, y, w, h, 12.0);
-        ctx.set_fill_color(bg);
-        ctx.fill();
-        ctx.begin_path();
-        ctx.rounded_rect(x, y, w, h, 12.0);
-        ctx.set_stroke_color(BTN_BORDER);
-        ctx.set_line_width(2.0);
-        ctx.stroke();
-
-        ctx.set_fill_color(BTN_TEXT);
-        ctx.set_font(self.font.clone());
-        ctx.set_font_size(28.0 * self.fit_scale());
-
-        let Some(m) = ctx.measure_text(label) else {
-            return;
-        };
-        let lx = x + (w - m.width) / 2.0;
-        let ly = y + m.centered_baseline_y(h);
-        ctx.fill_text(label, lx, ly);
+        let size = 28.0 * self.fit_scale();
+        let hovered = self.hover_idx == Some(idx);
+        paint_menu_button(ctx, &self.font, Rect::new(x, y, w, h), label, size, hovered);
     }
 
     fn paint_toast(&self, ctx: &mut dyn DrawCtx) {
@@ -214,9 +237,9 @@ impl Widget for TitleWidget {
         self.model.borrow_mut().tick_toast();
         self.paint_title(ctx);
         for (i, kind) in KINDS.iter().enumerate() {
-            self.paint_button(ctx, i, kind.display_name(), true);
+            self.paint_button(ctx, i, kind.display_name());
         }
-        self.paint_button(ctx, KINDS.len(), "More Games", true);
+        self.paint_button(ctx, KINDS.len(), "More Games");
         self.paint_toast(ctx);
     }
 
@@ -267,31 +290,5 @@ impl Widget for TitleWidget {
             .toast
             .as_ref()
             .map(|(_, started)| *started + super::app_model::TOAST_LIFETIME)
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn more_games_round_trip() {
-    use agg_gui::{framebuffer::Framebuffer, GfxCtx, Modifiers};
-    for (w, h) in [(844, 390), (390, 844), (1024, 768)] {
-        let (mut app, model) = super::build_solitaire_app();
-        let size = Size::new(w as f64, h as f64);
-        let mut fb = Framebuffer::new(w, h);
-        let mut title = TitleWidget::new(model.clone(), super::load_default_font());
-        title.set_bounds(Rect::new(0., 0., size.width, size.height));
-        let (x, y, width, height) = title.button_rect(KINDS.len());
-        app.layout(size);
-        app.paint(&mut GfxCtx::new(&mut fb));
-        let mut tap = |x: f64, y: f64| {
-            app.on_mouse_down(x, size.height - y, MouseButton::Left, Modifiers::default());
-            app.on_mouse_up(x, size.height - y, MouseButton::Left, Modifiers::default());
-            app.layout(size);
-            app.paint(&mut GfxCtx::new(&mut fb));
-        };
-        tap(x + width / 2., y + height / 2.);
-        assert_eq!(model.borrow().screen, Screen::Collection);
-        tap(size.width * 0.12, 22.);
-        assert_eq!(model.borrow().screen, Screen::Title);
     }
 }

@@ -251,10 +251,16 @@ pub(super) fn queue_swap_animations_from_snapshot(
 
 pub(super) fn is_klondike_stock_to_waste_draw(piles: &PileSet, m: &Move) -> bool {
     m.flip_moved
-        && !m.reverse_order
         && !m.swap_with_top
         && piles.get(m.from).kind == PileKind::Stock
         && piles.get(m.to).kind == PileKind::Waste
+}
+
+/// The waste turned back over onto the stock.
+pub(super) fn is_klondike_recycle(piles: &PileSet, m: &Move) -> bool {
+    m.flip_moved
+        && piles.get(m.from).kind == PileKind::Waste
+        && piles.get(m.to).kind == PileKind::Stock
 }
 
 pub(super) fn snapshot_waste_fan_compaction(
@@ -421,9 +427,15 @@ pub(super) fn queue_klondike_draw_animations(
     // Draw-3 must read as three distinct deals into slots 0, 1, 2.
     // Starting the next card only after the previous one lands keeps
     // the animated card and final static card in visual lockstep.
+    // The first card dealt is the top of the stock, the last source.
     let deal_stagger = deal_duration;
     for dst_offset in 0..take {
-        let Some((_, src_x, src_y)) = move_sources.get(dst_offset).copied() else {
+        let src_offset = if m.reverse_order {
+            take - 1 - dst_offset
+        } else {
+            dst_offset
+        };
+        let Some((_, src_x, src_y)) = move_sources.get(src_offset).copied() else {
             continue;
         };
         let dst_idx = draw_start + dst_offset;

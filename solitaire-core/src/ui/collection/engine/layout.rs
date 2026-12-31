@@ -6,6 +6,11 @@ impl Table {
         let mut layout = self.g.layout.clone();
         let [w, h] = self.g.size;
         for a in &mut layout {
+            // A stock lies square, as in the main games; its count is in the
+            // status text.
+            if self.kind(a.i) == "stock" && a.dx.abs() < 1. && a.dy.abs() < 1. {
+                (a.dx, a.dy) = (0., 0.);
+            }
             if a.flow.is_some() {
                 continue;
             }
@@ -111,23 +116,26 @@ impl Hand {
         let t = &self.t;
         let g = t.g;
         let mut b = Board {
-            title: g.title.clone(),
-            rules: g.rules.clone(),
+            title: &g.title,
+            rules: &g.rules,
             size: g.size,
             seed: deal_id(t.seed),
             done: t.done(),
             undo: self.undo.len(),
             labels: g.labels.clone(),
-            options: g
+            option: g.options.first().map_or("", |o| &o.label),
+            choices: g
                 .options
                 .iter()
-                .map(|o| format!("{} {}", o.label, o.choices[t.opt].0))
+                .flat_map(|o| &o.choices)
+                .enumerate()
+                .map(|(i, (name, _))| (name.as_str(), i == t.opt))
                 .collect(),
             buttons: g
                 .buttons
                 .iter()
                 .enumerate()
-                .map(|(i, name)| (name.clone(), t.enabled(i)))
+                .map(|(i, name)| (name.as_str(), t.enabled(i)))
                 .collect(),
             ..Board::default()
         };

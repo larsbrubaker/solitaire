@@ -32,3 +32,13 @@ pub const FA_LIGHTBULB: char = '\u{f0eb}';
 pub const FA_EXPAND: char = '\u{f065}';
 /// FA Free Solid: f0c9 — bars (hamburger menu).
 pub const FA_BARS: char = '\u{f0c9}';
+/// FA Free Solid: f00a — grid (the list of more games).
+pub const FA_GRID: char = '\u{f00a}';
+/// FA Free Solid: f24d — stacked sheets (turn or deal cards).
+pub const FA_CLONE: char = '\u{f24d}';
+/// FA Free Solid: f074 — crossed arrows (redeal, reshuffle, rearrange).
+pub const FA_SHUFFLE: char = '\u{f074}';
+/// FA Free Solid: f062 — arrow up (all to foundations).
+pub const FA_ARROW_UP: char = '\u{f062}';
+/// FA Free Solid: f04e — fast forward (play to the end).
+pub const FA_FORWARD: char = '\u{f04e}';

@@ -196,7 +196,11 @@ impl Hand {
             ));
         }
         b.counts = counts;
-        let msg = if b.done {
+        b.won = b.done
+            && t.won()
+            && t.redeals <= t.limit()
+            && !matches!(t.id(), "pokersquares" | "pickup");
+        b.message = if b.done {
             if matches!(t.id(), "pokersquares" | "pickup") {
                 "Finished"
             } else if !t.won() {
@@ -218,6 +222,6 @@ impl Hand {
         } else {
             t.prompt()
         };
-        b.message = format!("{msg}  {progress}");
+        b.progress = progress;
     }
 }

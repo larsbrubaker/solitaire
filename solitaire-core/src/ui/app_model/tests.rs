@@ -36,6 +36,7 @@ fn app_model_loads_persisted_spider_options() {
         spider_winnable_only: false,
         freecell_winnable_only: false,
         klondike_winnable_only: false,
+        freecell_auto_finish: true,
         perf_window: PerfWindowState::default(),
     }
     .save();
@@ -66,6 +67,7 @@ fn perf_window_state_round_trips_through_settings() {
         spider_winnable_only: false,
         freecell_winnable_only: false,
         klondike_winnable_only: false,
+        freecell_auto_finish: true,
         perf_window: PerfWindowState {
             visible: true,
             x: 240.0,
@@ -192,7 +194,7 @@ fn show_spider_hint_does_not_mutate_session() {
         .map(|p| p.cards.clone())
         .collect();
 
-    model.show_spider_hint();
+    model.show_hint();
 
     let after: Vec<Vec<crate::cards::Card>> = model
         .session
@@ -214,7 +216,7 @@ fn show_spider_hint_sets_no_moves_toast_on_dead_board() {
     // Mirrors the user-reported wedge: every legal cascade move
     // is sterile (duplicate-parent shuffle or a wholesale
     // relocation to an empty cascade) and the stock is empty.
-    // The Hint button must drop a "No moves" toast on the model
+    // The Hint button must drop a "No useful moves left" toast on the model
     // instead of leaving the highlight on a misleading move.
     use crate::cards::{Card, Rank, Suit};
     let _guard = install_test_storage();
@@ -258,7 +260,7 @@ fn show_spider_hint_sets_no_moves_toast_on_dead_board() {
             .push(Card::new(Suit::Spades, Rank::Two).face_up());
     }
 
-    model.show_spider_hint();
+    model.show_hint();
 
     assert!(
         model.spider_hint.is_none(),
@@ -268,8 +270,8 @@ fn show_spider_hint_sets_no_moves_toast_on_dead_board() {
         model
             .toast
             .as_ref()
-            .is_some_and(|(msg, _)| msg.contains("No moves")),
-        "expected `No moves` toast, got {:?}",
+            .is_some_and(|(msg, _)| msg.contains("No useful moves left")),
+        "expected a `No useful moves left` toast, got {:?}",
         model.toast.as_ref().map(|(m, _)| m.clone())
     );
 }
@@ -310,7 +312,7 @@ fn show_spider_hint_sets_deal_toast_when_only_stock_left() {
         }
     }
 
-    model.show_spider_hint();
+    model.show_hint();
 
     assert!(matches!(
         model.spider_hint,
@@ -327,12 +329,49 @@ fn show_spider_hint_sets_deal_toast_when_only_stock_left() {
 }
 
 #[test]
-fn show_spider_hint_no_op_for_non_spider_games() {
+fn show_hint_does_nothing_for_moms_solitaire() {
     let _guard = install_test_storage();
     let mut model = AppModel::new();
-    model.start_game_with_seed(GameKind::Klondike, 1);
-    model.show_spider_hint();
+    model.start_game_with_seed(GameKind::MomsSolitaire, 1);
+    model.show_hint();
     assert!(model.spider_hint.is_none());
+    assert!(model.toast.is_none());
+}
+
+#[test]
+fn show_hint_works_for_klondike_and_freecell() {
+    let _guard = install_test_storage();
+    for kind in [GameKind::Klondike, GameKind::FreeCell] {
+        let mut model = AppModel::new();
+        model.start_game_with_seed(kind, 1);
+        model.show_hint();
+        assert!(model.spider_hint.is_some(), "{kind:?}");
+        assert_eq!(model.spider_hint_seq, 1);
+    }
+}
+
+#[test]
+fn a_freecell_board_that_cannot_be_won_says_so() {
+    use crate::cards::{Card, Rank, Suit};
+    let _guard = install_test_storage();
+    let mut model = AppModel::new();
+    model.start_game_with_seed(GameKind::FreeCell, 1);
+    let piles = model.session.as_mut().unwrap().piles_mut();
+    for p in piles.iter_mut() {
+        p.cards.clear();
+    }
+    // Full cells, and eight columns that end in cards with no place to go.
+    for (i, suit) in Suit::ALL.into_iter().enumerate() {
+        let i = i as u8;
+        let card = |rank| Card::new(suit, rank).face_up();
+        piles.get_mut(i).cards = vec![card(Rank::Seven)];
+        piles.get_mut(8 + i).cards = vec![card(Rank::Ace), card(Rank::King)];
+        piles.get_mut(12 + i).cards = vec![card(Rank::Five), card(Rank::Nine)];
+    }
+    model.show_hint();
+    assert!(model.spider_hint.is_none());
+    let (message, _) = model.toast.as_ref().expect("the press is answered");
+    assert_eq!(message, "Can't be won from here - try Undo");
 }
 
 fn apply_spider_stock_deal(model: &mut AppModel) {

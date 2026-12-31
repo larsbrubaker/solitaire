@@ -2,7 +2,10 @@
 //! shared engine. Each variant implements this trait; `GameWidget` holds
 //! the active session behind a `DynGameSession` trait object.
 
+mod compact;
 pub mod freecell;
+pub mod freecell_hint;
+pub mod freecell_solver;
 pub mod hint;
 pub mod klondike;
 pub mod klondike_hint;
@@ -11,12 +14,15 @@ pub mod moms;
 pub mod ms_freecell;
 pub mod seed_generator;
 pub mod spider;
+pub mod spider_hint;
 pub mod spider_reverse_gen;
 pub mod spider_solver;
 pub mod winnable_seeds;
 
 #[cfg(test)]
 mod deal_stability_tests;
+#[cfg(test)]
+mod hint_following_tests;
 
 use agg_gui::geometry::Rect;
 use rand::rngs::StdRng;

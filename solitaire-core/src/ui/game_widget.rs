@@ -7,9 +7,14 @@
 //! `paint`.
 
 mod animations;
-mod banners;
-mod celebrate;
+mod auto_finish;
+#[cfg(test)]
+mod auto_finish_tests;
+pub(super) mod banners;
+pub(super) mod celebrate;
 mod drag;
+#[cfg(test)]
+mod draw_tests;
 mod hints;
 mod pile_click;
 #[cfg(test)]
@@ -29,16 +34,9 @@ use super::animation::{animated_deck_faces, CardAnim, DeckFace, DeckFlipAnim};
 use super::app_model::{Screen, SharedModel};
 use super::layout;
 
-use agg_gui::confetti::ConfettiSystem;
-use web_time::Instant;
-
-use celebrate::{CelebrationAction, WinLatch};
+use celebrate::Celebration;
 use drag::DragState;
 use hints::{HintAnim, HintFadeOut, HintPulse};
-
-// Win-celebration burst parameters live next to the other render color
-// consts in `render`.
-use crate::render::{CONFETTI_COUNT, CONFETTI_PALETTE};
 
 /// Chrome-aware playfield rect for the current viewport.
 fn playfield_rect(bounds: Rect) -> Rect {
@@ -89,17 +87,10 @@ pub struct GameWidget {
     /// non-`None` through the fade-out tail so the rect doesn't
     /// disappear in a single frame when the model clears the hint.
     displayed_hint: Option<crate::games::spider::SpiderHint>,
-    /// Edge detector for the win celebration — fires the confetti
-    /// burst once on the not-won -> won transition (see `celebrate`).
-    win_latch: WinLatch,
-    /// Live win-celebration confetti, if a burst is currently playing.
-    /// Painted last (on top of everything) and dropped once every flake
-    /// has expired. Paint-only: input keeps working while it plays.
-    confetti: Option<ConfettiSystem>,
-    /// Wall-clock of the previous confetti tick, for computing the
-    /// per-frame `dt` the simulation advances by. `None` on the first
-    /// frame of a burst (dt = 0).
-    confetti_last_tick: Option<Instant>,
+    /// The cards in `animations` are FreeCell playing itself out.
+    auto_finishing: bool,
+    /// Win-celebration confetti (see `celebrate`).
+    celebration: Celebration,
 }
 
 impl GameWidget {
@@ -119,9 +110,8 @@ impl GameWidget {
             hint_pulse: None,
             hint_fade_out: None,
             displayed_hint: None,
-            win_latch: WinLatch::default(),
-            confetti: None,
-            confetti_last_tick: None,
+            auto_finishing: false,
+            celebration: Celebration::default(),
         }
     }
 
@@ -159,6 +149,9 @@ impl Widget for GameWidget {
         self.bounds
     }
     fn set_bounds(&mut self, bounds: Rect) {
+        if bounds != self.bounds {
+            self.land_auto_finish();
+        }
         self.bounds = bounds;
         // Re-layout the active session's piles to the new playfield
         // rect — every pile's origin/size is in SCREEN coordinates and
@@ -191,6 +184,7 @@ impl Widget for GameWidget {
         // would otherwise still draw.
         self.animations.retain(|a| !a.done());
         self.deck_animations.retain(|a| !a.done());
+        self.tick_auto_finish();
         // Spider Hint: detect a fresh Hint button press and snapshot
         // a new ghost preview before we paint anything.
         self.tick_hint_animation();
@@ -331,55 +325,14 @@ impl Widget for GameWidget {
             super::toast::paint_toast(ctx, &self.font, pf.x, toast_y, pf.width, &msg, started);
         }
 
-        // Win celebration — fire a one-shot confetti burst on the
-        // not-won -> won edge, then advance + paint it LAST so the
-        // flakes sit on top of the piles, banner, and toast. Confetti
-        // is paint-only, so input keeps working while it plays. Any
-        // non-won frame (normal play, a new deal / restart / switch, or
-        // returning from Home) drops the burst so a stale one can't
-        // linger unpainted.
-        let won = self.model.borrow().screen == Screen::Won;
-        match self.win_latch.observe(won) {
-            CelebrationAction::Fire => {
-                // Deterministic, wasm32-clean seed derived from the deal
-                // seed (no OS randomness). Salted so it doesn't mirror
-                // the deal's own RNG stream.
-                let seed = self
-                    .model
-                    .borrow()
-                    .session
-                    .as_ref()
-                    .map(|s| s.seed())
-                    .unwrap_or(0)
-                    ^ 0x57E2_D0FF_C0FF_EE01;
-                self.confetti = Some(ConfettiSystem::burst(
-                    pf,
-                    CONFETTI_COUNT,
-                    CONFETTI_PALETTE,
-                    seed,
-                ));
-                self.confetti_last_tick = None;
-            }
-            CelebrationAction::Drop => {
-                self.confetti = None;
-                self.confetti_last_tick = None;
-            }
-            CelebrationAction::Keep => {}
-        }
-        if let Some(confetti) = self.confetti.as_mut() {
-            let now = Instant::now();
-            let dt = self
-                .confetti_last_tick
-                .map(|prev| now.duration_since(prev).as_secs_f64())
-                .unwrap_or(0.0);
-            self.confetti_last_tick = Some(now);
-            if confetti.tick(dt) {
-                confetti.paint(ctx);
-            } else {
-                self.confetti = None;
-                self.confetti_last_tick = None;
-            }
-        }
+        // Win celebration — painted LAST so the flakes sit on top of the
+        // piles, banner, and toast.
+        let (won, seed) = {
+            let model = self.model.borrow();
+            let seed = model.session.as_ref().map_or(0, |s| s.seed());
+            (model.screen == Screen::Won, seed)
+        };
+        self.celebration.paint(ctx, won, pf, seed);
     }
 
     fn on_event(&mut self, event: &Event) -> EventResult {
@@ -392,6 +345,10 @@ impl Widget for GameWidget {
                 button: MouseButton::Left,
                 ..
             } => {
+                // FreeCell is playing itself out; there is nothing to play.
+                if self.model.borrow().auto_finish_playing() {
+                    return EventResult::Consumed;
+                }
                 // Coordinates are already in screen space; pile
                 // origins live there too after `relayout`.
                 let (vx, vy) = (pos.x, pos.y);
@@ -474,7 +431,8 @@ impl Widget for GameWidget {
                 .hint_fade_out
                 .as_ref()
                 .is_some_and(|f| f.start_at.elapsed() < f.duration)
+            || self.model.borrow().auto_finish_wants_draw()
             || self.model.borrow().toast.is_some()
-            || self.confetti.is_some()
+            || self.celebration.is_active()
     }
 }

@@ -383,3 +383,67 @@ fn initial_deal_fits_uncompressed_on_phone_rects() {
         }
     }
 }
+
+/// Click the stock once.
+fn click_stock(s: &mut GameSession<Klondike>) {
+    let moves = s.rules.on_pile_click(&s.piles, STOCK);
+    assert!(s.try_apply_batch(moves));
+}
+
+fn stock_and_waste(s: &GameSession<Klondike>) -> (Vec<Card>, Vec<Card>) {
+    let cards = |id| s.piles.get(id).cards.clone();
+    (cards(STOCK), cards(WASTE))
+}
+
+/// Cards come off the stock one at a time, whatever the draw count, so the
+/// waste holds them in the order they were drawn.
+#[test]
+fn drawing_puts_each_card_on_the_ones_drawn_before() {
+    for draw_count in [1, 3] {
+        let mut s = GameSession::new(Klondike::with_draw_count(draw_count), 5);
+        // 23 cards, so a draw of three ends with a short one of two.
+        s.piles.get_mut(STOCK).cards.pop();
+        let (stock, _) = stock_and_waste(&s);
+        let drawn: Vec<Card> = stock.iter().rev().map(|c| c.face_up()).collect();
+        for pass in 0..3 {
+            for shown in (0..drawn.len())
+                .step_by(draw_count as usize)
+                .map(|n| (n + draw_count as usize).min(drawn.len()))
+            {
+                click_stock(&mut s);
+                let (left, waste) = stock_and_waste(&s);
+                assert_eq!(waste, drawn[..shown], "draw {draw_count}, pass {pass}");
+                assert_eq!(left, stock[..stock.len() - shown]);
+            }
+            // The recycle brings the same cards round again.
+            click_stock(&mut s);
+            assert_eq!(stock_and_waste(&s), (stock.clone(), Vec::new()));
+        }
+    }
+}
+
+#[test]
+fn draws_and_recycles_undo_one_click_at_a_time() {
+    for draw_count in [1, 3] {
+        let mut s = GameSession::new(Klondike::with_draw_count(draw_count), 5);
+        s.piles.get_mut(STOCK).cards.pop();
+        let mut before = Vec::new();
+        for _ in 0..40 {
+            before.push(stock_and_waste(&s));
+            click_stock(&mut s);
+        }
+        while let Some(want) = before.pop() {
+            assert!(s.try_undo());
+            assert_eq!(stock_and_waste(&s), want, "draw {draw_count}");
+        }
+    }
+}
+
+#[test]
+fn a_draw_of_several_cards_in_stock_order_is_illegal() {
+    let s = GameSession::new(Klondike::with_draw_count(3), 5);
+    let draw = |n| Move::simple(STOCK, n, WASTE).with_flip_moved();
+    assert!(!s.rules.legal_move(&s.piles, &draw(3)));
+    assert!(s.rules.legal_move(&s.piles, &draw(3).with_reverse()));
+    assert!(s.rules.legal_move(&s.piles, &draw(1)));
+}

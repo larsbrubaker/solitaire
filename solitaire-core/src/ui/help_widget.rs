@@ -21,7 +21,7 @@ use agg_gui::widget::Widget;
 use agg_gui::widgets::{MarkdownView, ScrollView};
 
 use super::app_model::{HelpKind, SharedModel};
-use super::help_content::{markdown_for, title_for};
+use super::help_content::content_for;
 
 const PANEL_MAX_W: f64 = 720.0;
 const PANEL_MAX_H: f64 = 600.0;
@@ -48,6 +48,7 @@ pub struct HelpDialog {
     /// Tracks which kind the child MarkdownView is currently rendering;
     /// rebuilt whenever the model reports a different `HelpKind`.
     rendered_kind: Option<HelpKind>,
+    title: String,
     close_hovered: bool,
 }
 
@@ -59,6 +60,7 @@ impl HelpDialog {
             model,
             font,
             rendered_kind: None,
+            title: String::new(),
             close_hovered: false,
         }
     }
@@ -107,7 +109,9 @@ impl HelpDialog {
         }
         self.children.clear();
         if let Some(k) = kind {
-            let md = MarkdownView::new(markdown_for(k), self.font.clone())
+            let (title, body) = content_for(k, &self.model.borrow());
+            self.title = title;
+            let md = MarkdownView::new(body, self.font.clone())
                 .with_padding(0.0)
                 .with_font_size(15.0)
                 .on_link_click(crate::platform::request_open_url);
@@ -209,17 +213,16 @@ impl Widget for HelpDialog {
         ctx.set_line_width(1.5);
         ctx.stroke();
         // Title.
-        if let Some(kind) = self.rendered_kind {
+        if self.rendered_kind.is_some() {
             ctx.set_fill_color(TITLE_TEXT);
             ctx.set_font(self.font.clone());
             ctx.set_font_size(20.0);
-            let title = title_for(kind);
             // Y-up: title bar lives at the TOP of the panel. Centre the
             // title text vertically within the title strip.
             let title_strip_y = py + ph - TITLE_H;
-            if let Some(m) = ctx.measure_text(title) {
+            if let Some(m) = ctx.measure_text(&self.title) {
                 let baseline = title_strip_y + m.centered_baseline_y(TITLE_H);
-                ctx.fill_text(title, px + PANEL_PAD, baseline);
+                ctx.fill_text(&self.title, px + PANEL_PAD, baseline);
             }
         }
         // Close X.

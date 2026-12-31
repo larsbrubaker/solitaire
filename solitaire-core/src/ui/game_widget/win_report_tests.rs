@@ -22,10 +22,10 @@ use super::GameWidget;
 
 /// What the host has been told, in order. Dropping it unregisters the
 /// recorder so the next test on this thread starts unheard.
-struct Wins(Rc<RefCell<Vec<String>>>);
+pub(super) struct Wins(Rc<RefCell<Vec<String>>>);
 
 impl Wins {
-    fn listen() -> Self {
+    pub(super) fn listen() -> Self {
         let log = Rc::new(RefCell::new(Vec::new()));
         let sink = Rc::clone(&log);
         crate::platform::set_game_won_reporter(move |game| {
@@ -34,7 +34,7 @@ impl Wins {
         Self(log)
     }
 
-    fn heard(&self) -> Vec<String> {
+    pub(super) fn heard(&self) -> Vec<String> {
         self.0.borrow().clone()
     }
 }
@@ -45,7 +45,7 @@ impl Drop for Wins {
     }
 }
 
-fn widget() -> (GameWidget, SharedModel) {
+pub(super) fn widget() -> (GameWidget, SharedModel) {
     let model = shared_model();
     let font = load_default_font();
     let atlas = CardSpriteAtlas::build(&font, 90.0, 126.0, 1.0);

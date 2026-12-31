@@ -1,6 +1,7 @@
 //! HUD widget — action buttons (Undo / New Deal / Hint / Shuffle /
 //! Main Menu / Full Screen) plus the Mom's-Solitaire shuffle
-//! counter. Visible whenever a game is active.
+//! counter. Visible whenever a game is active, and on the More Games
+//! screen, whose games add buttons of their own.
 //!
 //! Each action is an `agg_gui::widgets::Button` with a Font Awesome
 //! glyph painted to the left of its label. The buttons live in
@@ -20,8 +21,12 @@ use agg_gui::text::Font;
 use agg_gui::widget::Widget;
 use agg_gui::widgets::{Button, ButtonTheme, LabelAlign};
 
-use super::app_model::{Screen, SharedModel};
-use super::icons::{FA_BARS, FA_EXPAND, FA_HOME, FA_LIGHTBULB, FA_REFRESH, FA_UNDO};
+use super::app_model::{CollectionDeal, Screen, SharedModel};
+use super::collection::Command;
+use super::icons::{
+    FA_ARROW_UP, FA_BARS, FA_CLONE, FA_EXPAND, FA_FORWARD, FA_GRID, FA_HOME, FA_LIGHTBULB,
+    FA_REFRESH, FA_SHUFFLE, FA_UNDO,
+};
 use super::layout;
 
 const BTN_BG: Color = Color::from_rgb8(0x1f, 0x4d, 0x2e);
@@ -44,6 +49,12 @@ enum Action {
     Shuffle,
     Hint,
     Home,
+    /// Button of the current More Games game: its place in the game's own
+    /// button list, and its label. The label is part of the value so that
+    /// two games with as many buttons still differ.
+    Board(usize, &'static str),
+    /// Back to the More Games list.
+    MoreGames,
     /// Pseudo-action used in compact mode — clicking the
     /// hamburger toggles `model.hud_hamburger_open`. Doesn't
     /// appear in `actions_for()`; only `sync_children` may
@@ -60,6 +71,8 @@ impl Action {
             Action::Shuffle => "Shuffle",
             Action::Hint => "Hint",
             Action::Home => "Main Menu",
+            Action::Board(_, label) => label,
+            Action::MoreGames => "More Games",
             Action::Hamburger => "More",
         }
     }
@@ -75,7 +88,26 @@ impl Action {
             Action::Shuffle => FA_REFRESH,
             Action::Hint => FA_LIGHTBULB,
             Action::Home => FA_HOME,
+            Action::Board(_, "All to foundations") => FA_ARROW_UP,
+            Action::Board(_, "Play to the end") => FA_FORWARD,
+            Action::Board(_, "Redeal" | "Reshuffle" | "Restack" | "Rearrange") => FA_SHUFFLE,
+            Action::Board(..) => FA_CLONE,
+            Action::MoreGames => FA_GRID,
             Action::Hamburger => FA_BARS,
+        }
+    }
+
+    /// Only the collection's rules say in advance whether a button would do
+    /// anything; the main games' buttons are always on.
+    fn enabled(self, model: &SharedModel) -> bool {
+        let model = model.borrow();
+        let Some(board) = model.collection_board() else {
+            return true;
+        };
+        match self {
+            Action::Undo => board.undo > 0,
+            Action::Board(i, _) => board.buttons.get(i).is_some_and(|&(_, enabled)| enabled),
+            _ => true,
         }
     }
 
@@ -92,6 +124,8 @@ impl Action {
             Action::NewDeal => {
                 if let Some(kind) = m.kind {
                     m.request_new_deal(kind);
+                } else {
+                    m.request_collection_deal(CollectionDeal::New);
                 }
                 m.hud_hamburger_open = false;
             }
@@ -107,6 +141,8 @@ impl Action {
                 m.request_main_menu();
                 m.hud_hamburger_open = false;
             }
+            Action::Board(i, _) => m.send_collection(Command::Button(i)),
+            Action::MoreGames => m.open_collection(),
             Action::Hamburger => {
                 m.hud_hamburger_open = !m.hud_hamburger_open;
             }
@@ -157,11 +193,23 @@ impl HudWidget {
     }
 
     /// Buttons to render for the active variant. Mom's Solitaire
-    /// gets `Shuffle`; Spider + Klondike get `Hint`; everything
-    /// else gets the base four (Fullscreen / Undo / New Deal /
+    /// gets `Shuffle`; Spider, Klondike and FreeCell get `Hint`;
+    /// everything else gets the base four (Fullscreen / Undo / New Deal /
     /// Main Menu).
     fn actions_for(&self) -> Vec<Action> {
-        match self.model.borrow().kind {
+        let model = self.model.borrow();
+        if model.screen == Screen::Collection {
+            let mut actions = vec![Action::Fullscreen];
+            if let Some(board) = model.collection_board() {
+                actions.extend([Action::Undo, Action::NewDeal]);
+                let own = board.buttons.iter().enumerate();
+                actions.extend(own.map(|(i, &(label, _))| Action::Board(i, label)));
+                actions.push(Action::MoreGames);
+            }
+            actions.push(Action::Home);
+            return actions;
+        }
+        match model.kind {
             Some(crate::games::GameKind::MomsSolitaire) => vec![
                 Action::Fullscreen,
                 Action::Undo,
@@ -169,7 +217,11 @@ impl HudWidget {
                 Action::Shuffle,
                 Action::Home,
             ],
-            Some(crate::games::GameKind::Spider) | Some(crate::games::GameKind::Klondike) => vec![
+            Some(
+                crate::games::GameKind::Spider
+                | crate::games::GameKind::Klondike
+                | crate::games::GameKind::FreeCell,
+            ) => vec![
                 Action::Fullscreen,
                 Action::Undo,
                 Action::NewDeal,
@@ -211,12 +263,14 @@ impl HudWidget {
         all.push(Action::Hamburger);
         for action in &all {
             let model = self.model.clone();
+            let enabled_model = self.model.clone();
             let a = *action;
             let btn = Button::new(action.label(), self.font.clone())
                 .with_font_size(font_size)
                 .with_theme(hud_button_theme())
                 .with_icon(action.icon(), self.fa_font.clone())
                 .with_label_align(LabelAlign::Center)
+                .with_enabled_fn(move || a.enabled(&enabled_model))
                 .on_click(move || a.invoke(&model));
             self.children.push(Box::new(btn));
             self.actions.push(*action);
@@ -285,9 +339,9 @@ impl HudWidget {
         let mut top = hud.y;
         // The strip sits at the top in Y-up coordinates. Grow down and
         // align right so the longest label also stays on the screen.
+        let inline = self.inline_beside_more(&widths, hud.x + counter_w.min(110.0), ham_x);
         for (i, child) in self.children.iter_mut().take(action_count).enumerate() {
-            let x = ham_x - STD_BTN_GAP - widths[i];
-            if self.actions[i] == Action::Undo && x >= hud.x + counter_w.min(110.0) {
+            if let Some(x) = inline[i] {
                 child.set_bounds(Rect::new(x, y, widths[i], btn_h));
             } else if popup_open {
                 top -= btn_h + 6.0;
@@ -296,6 +350,44 @@ impl HudWidget {
                 child.set_bounds(hidden);
             }
         }
+    }
+
+    /// Left edge of each action that stays in the strip beside More, which
+    /// starts at `more_x`: Undo, then on the More Games screen the game's
+    /// own buttons (dealing is part of every turn) and New Deal, while they
+    /// fit right of `left`.
+    fn inline_beside_more(&self, widths: &[f64], left: f64, more_x: f64) -> Vec<Option<f64>> {
+        let rank = |action: &Action| match action {
+            Action::Undo => Some(0),
+            Action::Board(i, _) => Some(1 + i),
+            Action::NewDeal if self.model.borrow().screen == Screen::Collection => Some(usize::MAX),
+            _ => None,
+        };
+        let mut wanted: Vec<_> = (0..self.actions.len())
+            .filter_map(|i| Some((rank(&self.actions[i])?, i)))
+            .collect();
+        wanted.sort_unstable();
+        let mut room = more_x - left;
+        let mut kept = vec![false; self.actions.len()];
+        for (_, i) in wanted {
+            let w = widths[i] + STD_BTN_GAP;
+            if w <= room {
+                room -= w;
+                kept[i] = true;
+            }
+        }
+        let mut x = more_x;
+        let mut edges: Vec<_> = (0..kept.len())
+            .rev()
+            .map(|i| {
+                kept[i].then(|| {
+                    x -= STD_BTN_GAP + widths[i];
+                    x
+                })
+            })
+            .collect();
+        edges.reverse();
+        edges
     }
 
     /// Position + paint the Mom's-Solitaire shuffle counter.
@@ -360,7 +452,7 @@ impl Widget for HudWidget {
 
     fn is_visible(&self) -> bool {
         let s = self.model.borrow().screen;
-        matches!(s, Screen::Game | Screen::Won)
+        matches!(s, Screen::Game | Screen::Won | Screen::Collection)
     }
 
     /// Only claim pointer events that fall inside the HUD rect (or
@@ -431,7 +523,11 @@ impl Widget for HudWidget {
             }
             'h' if matches!(
                 kind,
-                Some(crate::games::GameKind::Spider) | Some(crate::games::GameKind::Klondike)
+                Some(
+                    crate::games::GameKind::Spider
+                        | crate::games::GameKind::Klondike
+                        | crate::games::GameKind::FreeCell
+                )
             ) && !modifiers.ctrl
                 && !modifiers.alt
                 && !modifiers.meta =>

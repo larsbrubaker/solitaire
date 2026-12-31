@@ -85,10 +85,13 @@ fn all_variants_deal_replay_and_undo() {
         assert!(g.options.len() <= 1);
         for index in 0..g.options.first().map_or(1, |o| o.choices.len()) {
             configs += 1;
-            if index != 0 {
-                board = engine.send(Command::Variant).unwrap();
+            if !g.options.is_empty() {
+                board = engine.send(Command::Variant(index)).unwrap();
+                assert!(board.choices[index].1);
             }
-            let initial = engine.send(Command::Code(board.seed.clone())).unwrap();
+            let seed = parse_id(&board.seed);
+            assert!(seed.is_some());
+            let initial = engine.send(Command::Deal(seed)).unwrap();
             assert_eq!(initial.cards, board.cards, "{}", g.id);
             assert!(!initial.cards.is_empty());
             for (i, (_, enabled)) in initial.buttons.iter().enumerate() {
@@ -113,6 +116,20 @@ fn all_variants_deal_replay_and_undo() {
         }
     }
     assert_eq!(configs, 67);
+}
+#[test]
+fn stock_lies_square_and_turns_where_it_is_drawn() {
+    for (id, stock) in [("spider", 50), ("golf", 16), ("hitormiss", 52)] {
+        let g = GAMES.iter().find(|g| g.id == id).unwrap();
+        let mut hand = Hand::new(g, 43120, 0);
+        assert_eq!(hand.t.len(0), stock);
+        let at = g.layout.iter().find(|l| l.i == 0).unwrap();
+        let backs = hand.board(&serde_json::json!({})).cards;
+        let backs = backs.iter().filter(|c| c.3 == -1 && c.1 == at.y);
+        assert_eq!(backs.map(|c| c.0).collect::<Vec<_>>(), [at.x], "{id}");
+        hand.click(at.x, at.y);
+        assert!(hand.t.len(0) < stock, "{id}");
+    }
 }
 #[test]
 fn code_round_trip() {
@@ -155,10 +172,10 @@ fn score_poker_and_keep_history_per_variant() {
     engine.send(Command::Undo).unwrap();
     engine.send(Command::Click(312., 392.)).unwrap();
     assert_eq!(engine.history["pokersquares/american/stats"]["played"], 1);
-    engine.send(Command::Variant).unwrap();
+    engine.send(Command::Variant(1)).unwrap();
     let mut reload = Engine::new(engine.history);
     let b = reload
         .send(Command::Open("pokersquares".into(), 62122))
         .unwrap();
-    assert!(b.options[0].contains("English"));
+    assert_eq!(b.choices, [("American", false), ("English", true)]);
 }

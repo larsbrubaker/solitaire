@@ -6,33 +6,34 @@
 
 use crate::games::GameKind;
 
-use super::app_model::HelpKind;
+use super::app_model::{AppModel, HelpKind};
 
-pub fn title_for(kind: HelpKind) -> &'static str {
-    match kind {
-        HelpKind::Rules(GameKind::Klondike) => "Klondike — Rules",
-        HelpKind::Rules(GameKind::FreeCell) => "FreeCell — Rules",
-        HelpKind::Rules(GameKind::Spider) => "Spider — Rules",
-        HelpKind::Rules(GameKind::MomsSolitaire) => "Mom's Solitaire — Rules",
-        HelpKind::About(GameKind::Klondike) => "About Klondike",
-        HelpKind::About(GameKind::FreeCell) => "About FreeCell",
-        HelpKind::About(GameKind::Spider) => "About Spider",
-        HelpKind::About(GameKind::MomsSolitaire) => "About Mom's Solitaire",
-        HelpKind::AboutSuite => "About",
+/// Title and markdown body of the Help dialog for `kind`.
+pub fn content_for(kind: HelpKind, model: &AppModel) -> (String, String) {
+    let (title, body) = match kind {
+        HelpKind::Collection => return model.collection_help(),
+        HelpKind::Rules(game) => rules_for(game),
+        HelpKind::About(game) => about_for(game),
+        HelpKind::AboutSuite => ("About", SUITE_ABOUT),
+    };
+    (title.into(), body.into())
+}
+
+fn rules_for(game: GameKind) -> (&'static str, &'static str) {
+    match game {
+        GameKind::Klondike => ("Klondike — Rules", KLONDIKE_RULES),
+        GameKind::FreeCell => ("FreeCell — Rules", FREECELL_RULES),
+        GameKind::Spider => ("Spider — Rules", SPIDER_RULES),
+        GameKind::MomsSolitaire => ("Mom's Solitaire — Rules", MOMS_RULES),
     }
 }
 
-pub fn markdown_for(kind: HelpKind) -> &'static str {
-    match kind {
-        HelpKind::Rules(GameKind::Klondike) => KLONDIKE_RULES,
-        HelpKind::Rules(GameKind::FreeCell) => FREECELL_RULES,
-        HelpKind::Rules(GameKind::Spider) => SPIDER_RULES,
-        HelpKind::Rules(GameKind::MomsSolitaire) => MOMS_RULES,
-        HelpKind::About(GameKind::Klondike) => KLONDIKE_ABOUT,
-        HelpKind::About(GameKind::FreeCell) => FREECELL_ABOUT,
-        HelpKind::About(GameKind::Spider) => SPIDER_ABOUT,
-        HelpKind::About(GameKind::MomsSolitaire) => MOMS_ABOUT,
-        HelpKind::AboutSuite => SUITE_ABOUT,
+fn about_for(game: GameKind) -> (&'static str, &'static str) {
+    match game {
+        GameKind::Klondike => ("About Klondike", KLONDIKE_ABOUT),
+        GameKind::FreeCell => ("About FreeCell", FREECELL_ABOUT),
+        GameKind::Spider => ("About Spider", SPIDER_ABOUT),
+        GameKind::MomsSolitaire => ("About Mom's Solitaire", MOMS_ABOUT),
     }
 }
 

@@ -70,6 +70,11 @@ pub struct UserSettings {
     /// Solvitaire-verified winnable list. Default `true`.
     #[serde(default = "default_true")]
     pub klondike_winnable_only: bool,
+    /// When true, a FreeCell board with nothing left but cards to put on
+    /// the foundations plays itself out. Default `true`, as Windows
+    /// FreeCell does.
+    #[serde(default = "default_true")]
+    pub freecell_auto_finish: bool,
     /// Persisted Debug → Performance window state (visible + last
     /// position/size).  `serde(default)` keeps stored blobs from
     /// pre-`PerfWindowState` versions parseable.
@@ -94,6 +99,7 @@ impl Default for UserSettings {
             spider_winnable_only: true,
             freecell_winnable_only: true,
             klondike_winnable_only: true,
+            freecell_auto_finish: true,
             perf_window: PerfWindowState::default(),
         }
     }
@@ -174,6 +180,7 @@ mod tests {
             spider_winnable_only: true,
             freecell_winnable_only: false,
             klondike_winnable_only: false,
+            freecell_auto_finish: false,
             perf_window: PerfWindowState {
                 visible: true,
                 x: 100.0,
@@ -184,6 +191,21 @@ mod tests {
         };
         s.save();
         assert_eq!(UserSettings::load(), s);
+    }
+
+    #[test]
+    fn settings_saved_before_auto_finish_existed_turn_it_on() {
+        let _guard = install_test_storage();
+        let mut old = serde_json::to_value(UserSettings {
+            klondike_draw_count: 3,
+            ..UserSettings::default()
+        })
+        .unwrap();
+        old.as_object_mut().unwrap().remove("freecell_auto_finish");
+        platform::storage_save(STORAGE_KEY, &old.to_string());
+        let loaded = UserSettings::load();
+        assert!(loaded.freecell_auto_finish);
+        assert_eq!(loaded.klondike_draw_count, 3, "the rest is kept");
     }
 
     #[test]

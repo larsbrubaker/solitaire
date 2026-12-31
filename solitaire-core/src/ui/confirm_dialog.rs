@@ -10,7 +10,7 @@ use agg_gui::text::Font;
 use agg_gui::widget::Widget;
 use agg_gui::widgets::{Label, LabelAlign};
 
-use super::app_model::{ConfirmAction, SharedModel};
+use super::app_model::{CollectionDeal, ConfirmAction, SharedModel};
 
 const SCRIM: Color = Color::from_rgba8(0x00, 0x00, 0x00, 0x90);
 const PANEL_BG: Color = Color::from_rgb8(0x1a, 0x2c, 0x20);
@@ -107,19 +107,32 @@ impl ConfirmDialog {
 
     fn confirm_label(action: ConfirmAction) -> &'static str {
         match action {
-            ConfirmAction::NewDeal(_) => "New Deal",
+            ConfirmAction::NewDeal(_) | ConfirmAction::Collection(CollectionDeal::New) => {
+                "New Deal"
+            }
+            ConfirmAction::Collection(CollectionDeal::Restart) => "Restart",
+            ConfirmAction::Collection(CollectionDeal::Code(_)) => "Play Deal",
             ConfirmAction::MainMenu => "Main Menu",
             ConfirmAction::ApplyKlondikeDrawCount(_)
             | ConfirmAction::ApplySpiderSuitCount(_)
             | ConfirmAction::ApplySpiderWinnableOnly(_)
             | ConfirmAction::ApplyFreeCellWinnableOnly(_)
-            | ConfirmAction::ApplyKlondikeWinnableOnly(_) => "Apply",
+            | ConfirmAction::ApplyKlondikeWinnableOnly(_)
+            | ConfirmAction::Collection(CollectionDeal::Variant(_)) => "Apply",
         }
     }
 
     fn message(action: ConfirmAction) -> &'static str {
         match action {
-            ConfirmAction::NewDeal(_) => "This will abandon the current game and start a new deal.",
+            ConfirmAction::NewDeal(_) | ConfirmAction::Collection(CollectionDeal::New) => {
+                "This will abandon the current game and start a new deal."
+            }
+            ConfirmAction::Collection(CollectionDeal::Restart) => {
+                "This will abandon the current game and start the same deal over."
+            }
+            ConfirmAction::Collection(CollectionDeal::Code(_)) => {
+                "This will abandon the current game and play the deal you entered."
+            }
             ConfirmAction::MainMenu => {
                 "This will abandon the current game and return to the main menu."
             }
@@ -127,7 +140,8 @@ impl ConfirmDialog {
             | ConfirmAction::ApplySpiderSuitCount(_)
             | ConfirmAction::ApplySpiderWinnableOnly(_)
             | ConfirmAction::ApplyFreeCellWinnableOnly(_)
-            | ConfirmAction::ApplyKlondikeWinnableOnly(_) => {
+            | ConfirmAction::ApplyKlondikeWinnableOnly(_)
+            | ConfirmAction::Collection(CollectionDeal::Variant(_)) => {
                 "Applying this setting will abandon the current game and start a new deal."
             }
         }

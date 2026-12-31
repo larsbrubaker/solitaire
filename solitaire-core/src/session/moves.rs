@@ -4,8 +4,10 @@
 //! operation:
 //!
 //! - Drag-drop: `from = source pile`, `take = N`, `to = destination`.
-//! - Klondike stock click: `from = Stock`, `take = 1`, `to = Waste`,
-//!   `flip_moved = true` (face-down stock card becomes face-up waste).
+//! - Klondike stock click: `from = Stock`, `take = 1..=3`, `to = Waste`,
+//!   `flip_moved = true` (face-down stock cards become face-up waste),
+//!   `reverse_order = true` (turned over one at a time, so the last card
+//!   off the stock lies on top).
 //! - Klondike stock recycle: `from = Waste`, `take = waste.len()`,
 //!   `to = Stock`, `flip_moved = true`, `reverse_order = true`.
 //! - Klondike auto-flip after a tableau move: `flip_source_after = true`
@@ -27,8 +29,10 @@ pub struct Move {
     /// After moving, if the new top of the source pile is face-down, flip
     /// it face-up. Used by Klondike's tableau auto-reveal.
     pub flip_source_after: bool,
-    /// Reverse the order of moved cards (for stock recycles, where the
-    /// top card of waste becomes the BOTTOM of the new stock).
+    /// Reverse the order of moved cards. Klondike turns cards over this way
+    /// both ways: a draw puts the top of the stock UNDER the cards drawn
+    /// after it, a recycle makes the top of the waste the BOTTOM of the new
+    /// stock.
     pub reverse_order: bool,
     /// Swap primitive: take exactly one card from `from` AND one card
     /// from `to` and exchange them. Mom's Solitaire (Montana) is built

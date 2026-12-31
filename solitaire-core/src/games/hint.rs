@@ -31,3 +31,24 @@ pub enum Hint {
     /// (draws to waste, or recycles when empty).
     StockDeal { stock: PileId },
 }
+
+/// What a press of the Hint button comes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Advice {
+    Do(Hint),
+    /// Every way on was tried and none makes progress.
+    NothingLeft,
+    /// Every line of play was tried and none wins.
+    Unwinnable,
+    /// The search gave up before it could tell.
+    NotFound,
+}
+
+impl Advice {
+    pub fn hint(self) -> Option<Hint> {
+        match self {
+            Advice::Do(hint) => Some(hint),
+            _ => None,
+        }
+    }
+}

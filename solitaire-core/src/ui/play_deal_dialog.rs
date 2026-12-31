@@ -1,6 +1,7 @@
 //! "Play deal number…" modal — accepts a decimal Microsoft FreeCell
 //! game number or a `u64` seed (decimal / 0x-prefixed hex) for the
-//! other variants, and starts a new deal at that number.
+//! other variants, and starts a new deal at that number. On the More
+//! Games screen it takes that collection's deal codes instead.
 //!
 //! Uses real `agg_gui::widgets::TextField` + `Button` widgets, themed
 //! to the dialog's dark-green panel via `TextFieldTheme` /
@@ -15,7 +16,7 @@
 //! use `on_unconsumed_key` so the field receives keystrokes
 //! immediately on open.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -97,7 +98,9 @@ pub struct PlayDealDialog {
     children: Vec<Box<dyn Widget>>,
     model: SharedModel,
     font: Arc<Font>,
-    error: Option<&'static str>,
+    /// Why the last Play failed. Shared with the field and Play button,
+    /// which commit from their own callbacks; editing the text clears it.
+    error: Rc<Cell<Option<&'static str>>>,
     text_cell: Rc<RefCell<String>>,
     last_open: bool,
 }
@@ -109,25 +112,32 @@ impl PlayDealDialog {
         // ── TextField ────────────────────────────────────────────
         let enter_model = model.clone();
         let enter_cell = Rc::clone(&text_cell);
+        let error = Rc::new(Cell::new(None));
+        let (enter_error, edit_error) = (Rc::clone(&error), Rc::clone(&error));
+        let filter_model = model.clone();
         let field = TextField::new(font.clone())
             .with_text_cell(Rc::clone(&text_cell))
             .with_font_size(20.0)
             .with_padding(10.0)
             .with_theme(field_theme())
-            .with_char_filter(|c| {
+            .with_char_filter(move |c| {
+                if filter_model.borrow().collection_board().is_some() {
+                    return c.is_ascii_alphanumeric();
+                }
                 c.is_ascii_digit() || c == 'x' || c == 'X' || c.is_ascii_hexdigit()
             })
             // A deal number is not prose: no word suggestions and no
             // autocorrect from the on-screen keyboard (agg-gui 0.8 turns
             // both on for a text field unless it says otherwise).
             .with_autocorrect(false)
+            // Capitals and small letters differ in a collection deal code.
+            .with_auto_capitalize(false)
+            .on_change(move |_| edit_error.set(None))
             .on_enter(move |_| {
                 let input = enter_cell.borrow().clone();
-                if enter_model
-                    .borrow_mut()
-                    .commit_play_deal_dialog(&input)
-                    .is_ok()
-                {
+                let result = enter_model.borrow_mut().commit_play_deal_dialog(&input);
+                enter_error.set(result.err());
+                if result.is_ok() {
                     enter_cell.borrow_mut().clear();
                 }
                 agg_gui::animation::request_draw();
@@ -149,17 +159,16 @@ impl PlayDealDialog {
         // ── Play button ──────────────────────────────────────────
         let play_model = model.clone();
         let play_cell = Rc::clone(&text_cell);
+        let play_error = Rc::clone(&error);
         let play_btn = Button::new("Play", font.clone())
             .with_font_size(17.0)
             .with_theme(button_theme())
             .with_icon(FA_PLAY, fa_font.clone())
             .on_click(move || {
                 let input = play_cell.borrow().clone();
-                if play_model
-                    .borrow_mut()
-                    .commit_play_deal_dialog(&input)
-                    .is_ok()
-                {
+                let result = play_model.borrow_mut().commit_play_deal_dialog(&input);
+                play_error.set(result.err());
+                if result.is_ok() {
                     play_cell.borrow_mut().clear();
                 }
                 agg_gui::animation::request_draw();
@@ -170,7 +179,7 @@ impl PlayDealDialog {
             children: vec![Box::new(field), Box::new(cancel_btn), Box::new(play_btn)],
             model,
             font,
-            error: None,
+            error,
             text_cell,
             last_open: false,
         }
@@ -233,7 +242,7 @@ impl PlayDealDialog {
     /// forward keystrokes into.
     fn on_open(&mut self) {
         self.text_cell.borrow_mut().clear();
-        self.error = None;
+        self.error.set(None);
         self.children[IDX_FIELD].on_event(&Event::FocusGained);
     }
 }
@@ -314,7 +323,11 @@ impl Widget for PlayDealDialog {
             ctx.fill_text(title, px + (pw - m.width) / 2.0, py + ph - PAD - 22.0);
         }
 
-        let hint = "Decimal (e.g. 11234) or 0x… hex seed";
+        let hint = if self.model.borrow().collection_board().is_some() {
+            "Deal code: one digit, then letters (e.g. 3KdQ)"
+        } else {
+            "Decimal (e.g. 11234) or 0x… hex seed"
+        };
         ctx.set_fill_color(HINT_TEXT);
         ctx.set_font_size(13.0);
         if let Some(m) = ctx.measure_text(hint) {
@@ -322,7 +335,7 @@ impl Widget for PlayDealDialog {
             ctx.fill_text(hint, px + (pw - m.width) / 2.0, hint_y);
         }
 
-        if let Some(err) = self.error {
+        if let Some(err) = self.error.get() {
             ctx.set_fill_color(ERROR_TEXT);
             ctx.set_font_size(13.0);
             if let Some(m) = ctx.measure_text(err) {
@@ -365,7 +378,6 @@ impl Widget for PlayDealDialog {
         };
         let child_result = self.children[IDX_FIELD].on_event(&event);
         if child_result == EventResult::Consumed {
-            self.error = None;
             agg_gui::animation::request_draw();
             return EventResult::Consumed;
         }
@@ -380,11 +392,11 @@ impl Widget for PlayDealDialog {
                 let input = self.text_cell.borrow().clone();
                 match self.model.borrow_mut().commit_play_deal_dialog(&input) {
                     Ok(()) => {
-                        self.error = None;
+                        self.error.set(None);
                         self.text_cell.borrow_mut().clear();
                     }
                     Err(msg) => {
-                        self.error = Some(msg);
+                        self.error.set(Some(msg));
                     }
                 }
                 agg_gui::animation::request_draw();
@@ -449,5 +461,28 @@ mod tests {
         let r = dialog.on_unconsumed_key(&Key::Escape, Modifiers::default());
         assert_eq!(r, EventResult::Consumed);
         assert!(!model.borrow().play_deal_dialog_open);
+    }
+
+    /// Enter reaches the field, whose own callback commits: a code it can't
+    /// read must still say so, until the text is edited.
+    #[test]
+    fn unreadable_collection_code_shows_an_error_until_edited() {
+        let model = shared_model();
+        model.borrow_mut().open_collection();
+        model.borrow_mut().open_collection_game(0);
+        model.borrow_mut().open_play_deal_dialog();
+        let mut dialog = PlayDealDialog::new(model.clone(), test_font(), test_fa_font());
+        dialog.set_bounds(Rect::new(0.0, 0.0, 800.0, 600.0));
+        dialog.layout(Size::new(800.0, 600.0));
+        dialog.children[IDX_FIELD].on_event(&Event::FocusGained);
+
+        for key in [Key::Char('K'), Key::Char('3'), Key::Enter] {
+            dialog.on_unconsumed_key(&key, Modifiers::default());
+        }
+        assert_eq!(*dialog.text_cell.borrow(), "K3");
+        assert!(dialog.error.get().is_some());
+        assert!(model.borrow().play_deal_dialog_open);
+        dialog.on_unconsumed_key(&Key::Backspace, Modifiers::default());
+        assert_eq!(dialog.error.get(), None);
     }
 }

@@ -6,98 +6,65 @@
 //! and the shared game/hint types via `super`.
 
 use super::*;
+use crate::games::freecell_hint::FreeCellHinter;
+use crate::games::hint::{Advice, Hint};
+use crate::games::klondike_hint::KlondikeHinter;
+use crate::games::spider_hint::spider_advice;
+
+/// What the hints remember about the hand on the table.
+#[derive(Default)]
+pub(super) struct Hinters {
+    klondike: KlondikeHinter,
+    freecell: FreeCellHinter,
+}
 
 impl AppModel {
-    /// Compute and store a Spider hint for the active board. No-op when
-    /// the active game isn't Spider.
-    pub fn show_spider_hint(&mut self) {
-        let is_spider = self
-            .session
-            .as_ref()
-            .map(|s| s.game_slug() == "spider")
-            .unwrap_or(false);
-        if !is_spider {
-            return;
-        }
-        let Some(session) = self.session.as_ref() else {
-            return;
-        };
-        let hint = best_spider_hint(session.piles());
-        match hint {
-            Some(SpiderHint::Move { .. }) => {
-                self.spider_hint = hint;
-                // Bump even when the recommended move is unchanged so
-                // the GameWidget re-plays the ghost preview animation.
-                self.spider_hint_seq = self.spider_hint_seq.wrapping_add(1);
-            }
-            Some(SpiderHint::StockDeal { .. }) => {
-                // The yellow rect on the stock pile is too quiet on
-                // its own — players read "ring around a pile" as a
-                // valid drop target, not as a next-action prompt.
-                // Pair it with a toast so the recommendation is
-                // unambiguous.
-                self.spider_hint = hint;
-                self.spider_hint_seq = self.spider_hint_seq.wrapping_add(1);
-                self.show_toast("Deal more cards");
-            }
-            None => {
-                // No legal cascade move and no legal stock deal — show
-                // a toast so the user sees feedback for the Hint press
-                // rather than silence.
-                self.spider_hint = None;
-                self.show_toast("No moves");
-            }
-        }
-    }
-
-    /// Compute and store a Klondike hint. No-op when the active
-    /// game isn't Klondike. Lives in the same `spider_hint` /
-    /// `spider_hint_seq` slot as the Spider hint — they're
-    /// mutually-exclusive since only one game is active at a time.
-    /// The rendering code reads the slot blind, so the name's a
-    /// holdover until a wider rename.
-    pub fn show_klondike_hint(&mut self) {
-        let is_klondike = self
-            .session
-            .as_ref()
-            .map(|s| s.game_slug() == "klondike")
-            .unwrap_or(false);
-        if !is_klondike {
-            return;
-        }
-        let Some(session) = self.session.as_ref() else {
-            return;
-        };
-        let rules = crate::games::klondike::Klondike::with_draw_count(self.klondike_draw_count);
-        let hint = crate::games::klondike_hint::best_klondike_hint(&rules, session.piles());
-        match hint {
-            Some(SpiderHint::Move { .. }) => {
-                self.spider_hint = hint;
-                self.spider_hint_seq = self.spider_hint_seq.wrapping_add(1);
-            }
-            Some(SpiderHint::StockDeal { .. }) => {
-                self.spider_hint = hint;
-                self.spider_hint_seq = self.spider_hint_seq.wrapping_add(1);
-                self.show_toast("Draw from stock");
-            }
-            None => {
-                self.spider_hint = None;
-                self.show_toast("No moves");
-            }
-        }
-    }
-
-    /// Variant-aware hint dispatcher used by the HUD Hint button +
-    /// 'h' hotkey + Game-menu "Hint" entry.
+    /// Work out a hint for the board and show it: the HUD's Hint button,
+    /// the 'h' hotkey and the Game menu's "Hint" all come here. Klondike,
+    /// Spider and FreeCell have hints; on Mom's Solitaire and on a board
+    /// already won this does nothing.
+    ///
+    /// The hint goes in `spider_hint` whatever the game. Only one game is
+    /// ever on the table, and the code that draws it doesn't care which.
     pub fn show_hint(&mut self) {
-        match self.kind {
-            Some(GameKind::Spider) => self.show_spider_hint(),
-            Some(GameKind::Klondike) => self.show_klondike_hint(),
-            _ => {}
+        let Some(session) = self.session.as_ref().filter(|s| !s.is_won()) else {
+            return;
+        };
+        let piles = session.piles();
+        let advice = match self.kind {
+            Some(GameKind::Spider) => spider_advice(piles),
+            Some(GameKind::Klondike) => {
+                let rules = Klondike::with_draw_count(self.klondike_draw_count);
+                self.hinters.klondike.hint(&rules, piles)
+            }
+            Some(GameKind::FreeCell) => self.hinters.freecell.hint(piles),
+            Some(GameKind::MomsSolitaire) | None => return,
+        };
+        let toast = match advice {
+            // A move shows itself. A ring around the stock reads as "drop
+            // here", so say what to do with it.
+            Advice::Do(Hint::Move { .. }) => None,
+            Advice::Do(Hint::StockDeal { .. }) if self.kind == Some(GameKind::Spider) => {
+                Some("Deal more cards")
+            }
+            Advice::Do(Hint::StockDeal { .. }) => Some("Draw from stock"),
+            // Without a hint, say so rather than leave the press unanswered.
+            Advice::NothingLeft => Some("No useful moves left"),
+            Advice::Unwinnable => Some("Can't be won from here - try Undo"),
+            Advice::NotFound => Some("No hint found - try Undo"),
+        };
+        self.spider_hint = advice.hint();
+        if self.spider_hint.is_some() {
+            // Count up even when the hint is the same as before, so that
+            // `GameWidget` plays its preview again.
+            self.spider_hint_seq = self.spider_hint_seq.wrapping_add(1);
+        }
+        if let Some(toast) = toast {
+            self.show_toast(toast);
         }
     }
 
-    /// Drop any pending Spider hint. Called by every move/undo path so
+    /// Drop any pending hint. Called by every move/undo path so
     /// the highlight never lingers past the board state it was computed
     /// for.
     pub fn clear_spider_hint(&mut self) {

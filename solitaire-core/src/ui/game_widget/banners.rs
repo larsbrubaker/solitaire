@@ -8,7 +8,7 @@ use agg_gui::draw_ctx::DrawCtx;
 use agg_gui::geometry::Rect;
 use agg_gui::text::Font;
 
-pub(super) fn paint_win_banner(ctx: &mut dyn DrawCtx, font: &Arc<Font>, rect: Rect) {
+pub(in crate::ui) fn paint_win_banner(ctx: &mut dyn DrawCtx, font: &Arc<Font>, rect: Rect) {
     use agg_gui::color::Color;
     let bg = Color::from_rgba8(0x10, 0x10, 0x10, 0xc8);
     let fg = Color::from_rgb8(0xff, 0xd7, 0x00);

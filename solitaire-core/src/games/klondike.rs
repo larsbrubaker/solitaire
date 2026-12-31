@@ -365,9 +365,10 @@ impl GameRules for Klondike {
         let take = m.take as usize;
         let moved = &from.cards[from.cards.len() - take..];
 
-        // ── Stock click: stock → waste, 1..draw_count cards, flip_moved ─
+        // ── Stock click: stock → waste, 1..draw_count cards, flip_moved,
+        //    and reversed, which makes no difference to a single card ────
         if m.from == STOCK && m.to == WASTE {
-            return m.take >= 1 && m.take <= self.draw_count && m.flip_moved;
+            return m.take <= self.draw_count && m.flip_moved && (m.take == 1 || m.reverse_order);
         }
         // ── Stock recycle: waste → stock, take=all, reverse, flip_moved ─
         if m.from == WASTE && m.to == STOCK {
@@ -456,7 +457,10 @@ impl GameRules for Klondike {
         if pile == STOCK {
             if !piles.get(STOCK).is_empty() {
                 let n = (piles.get(STOCK).len() as u8).min(self.draw_count);
-                return vec![Move::simple(STOCK, n, WASTE).with_flip_moved()];
+                // One at a time, as with real cards: the last lies on top.
+                return vec![Move::simple(STOCK, n, WASTE)
+                    .with_flip_moved()
+                    .with_reverse()];
             }
             let waste_len = piles.get(WASTE).len();
             if waste_len > 0 {

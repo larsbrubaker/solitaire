@@ -1,118 +1,42 @@
-//! Shared browser and desktop front end to Marlin Eller's Solitaire Workbench.
+//! The More Games screen: Marlin Eller's Solitaire Workbench, 55 games
+//! with their own rules engine. This widget draws the game list and the
+//! table, and handles taps on them. The felt, top strip, menu, HUD and
+//! dialogs are the ones the main games use; they drive [`CollectionState`]
+//! through the shared model.
 mod engine;
+mod list;
 mod paint;
-use super::app_model::{Screen, SharedModel};
-use crate::{platform, render::CardSpriteAtlas};
+mod state;
+mod status_text;
+#[cfg(test)]
+mod tests;
+
+use super::app_model::{Screen, SharedModel, TOAST_LIFETIME};
+use super::game_widget::celebrate::Celebration;
+use super::layout;
+use crate::render::CardSpriteAtlas;
 use agg_gui::{
     draw_ctx::DrawCtx,
     event::{Event, EventResult, MouseButton},
-    geometry::{Rect, Size},
+    geometry::{Point, Rect, Size},
     text::Font,
     widget::Widget,
 };
-use engine::{Board, Command, Engine};
-use serde_json::{json, Value};
 use std::sync::Arc;
 
-const STORAGE: &str = "workbench-v1";
-#[derive(Clone)]
-enum Action {
-    Code(String),
-    Home,
-    List,
-    Page(usize),
-    Rules,
-    Back,
-    Open(usize),
-    Send(Command),
-    Confirm(Command),
-    Ignore,
-}
-struct CollectionState {
-    engine: Engine,
-    games: Vec<(String, String)>,
-    board: Option<Board>,
-    page: usize,
-    code: Option<String>,
-    rules: bool,
-    confirm: Option<Command>,
-}
-impl CollectionState {
-    fn new() -> Result<Self, String> {
-        let saved = platform::storage_load(STORAGE)
-            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .filter(Value::is_object);
-        let engine = Engine::new(saved.unwrap_or_else(|| json!({})));
-        let mut games = engine.catalog();
-        games.sort_by_key(|g| g.1.to_lowercase());
-        Ok(Self {
-            engine,
-            games,
-            board: None,
-            page: 0,
-            code: None,
-            rules: false,
-            confirm: None,
-        })
-    }
-    fn send(&mut self, msg: Command) -> Result<(), String> {
-        let code = matches!(msg, Command::Code(_));
-        let save = matches!(msg, Command::Variant);
-        let board = self.engine.send(msg)?;
-        if board.done || save {
-            platform::storage_save(STORAGE, &self.engine.history.to_string());
-        }
-        if code {
-            self.rules = false;
-            self.code = None;
-        }
-        self.board = Some(board);
-        self.confirm = None;
-        Ok(())
-    }
-    fn action(&mut self, a: Action) -> Result<(), String> {
-        match a {
-            Action::Open(i) => self.send(Command::Open(self.games[i].0.clone(), seed()))?,
-            Action::List => {
-                self.board = None;
-                self.rules = false;
-                self.confirm = None;
-            }
-            Action::Code(s) => self.code = Some(s),
-            Action::Rules => self.rules = true,
-            Action::Page(i) => self.page = i,
-            Action::Back => {
-                if self.confirm.take().is_none() && self.code.take().is_none() {
-                    self.rules = false;
-                }
-            }
-            Action::Send(v) => self.send(v)?,
-            Action::Confirm(v) => {
-                if self.board.as_ref().is_some_and(|b| b.undo > 0 && !b.done) {
-                    self.confirm = Some(v)
-                } else {
-                    self.send(v)?
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-}
-fn seed() -> u32 {
-    24814 + rand::random::<u32>() % (9 * 52_u32.pow(3))
-}
+pub(super) use engine::{parse_id, Board, Command};
+pub(super) use state::{new_seed, CollectionState};
+
 pub(super) struct Collection {
     model: SharedModel,
     font: Arc<Font>,
     children: Vec<Box<dyn Widget>>,
     bounds: Rect,
-    state: Option<CollectionState>,
-    error: Option<String>,
-    buttons: Vec<(Rect, Action)>,
-    transform: Option<(f64, f64, f64)>,
     atlas: Option<CardSpriteAtlas>,
+    hover: Option<list::Hit>,
+    celebration: Celebration,
 }
+
 impl Collection {
     pub fn new(model: SharedModel, font: Arc<Font>) -> Self {
         Self {
@@ -120,39 +44,59 @@ impl Collection {
             font,
             bounds: Rect::default(),
             children: vec![],
-            state: None,
-            error: None,
-            buttons: vec![],
-            transform: None,
             atlas: None,
+            hover: None,
+            celebration: Celebration::default(),
         }
     }
-    fn click(&mut self, p: agg_gui::geometry::Point) {
-        let action = self
-            .buttons
-            .iter()
-            .rev()
-            .find(|(r, _)| r.contains(p))
-            .map(|(_, a)| a.clone())
-            .unwrap_or_else(|| {
-                if let Some((x, y, s)) = self.transform {
-                    Action::Send(Command::Click((p.x - x) / s, (y - p.y) / s))
-                } else {
-                    Action::Ignore
-                }
-            });
-        if matches!(action, Action::Home) {
-            self.model.borrow_mut().screen = Screen::Title;
-            self.error = None;
-        } else if let Some(state) = self.state.as_mut() {
-            if let Err(e) = state.action(action) {
-                self.error = Some(e);
-                self.state = None;
-            }
+
+    fn chrome(&self) -> layout::ChromeLayout {
+        layout::compute(Size::new(self.bounds.width, self.bounds.height))
+    }
+
+    /// The game list as laid out now, or `None` while a game is showing.
+    fn list(&self) -> Option<list::ListLayout> {
+        let model = self.model.borrow();
+        let state = model.collection.as_ref()?;
+        if state.board.is_some() {
+            return None;
         }
-        agg_gui::animation::request_draw();
+        Some(list::ListLayout::new(
+            self.chrome().playfield_rect,
+            state.games.len(),
+            state.page,
+        ))
+    }
+
+    fn click(&self, p: Point) {
+        if let Some(list) = self.list() {
+            let mut model = self.model.borrow_mut();
+            let page = match list.hit(p) {
+                Some(list::Hit::Game(i)) => return model.open_collection_game(i),
+                Some(list::Hit::Previous) => list.page_after(list.pages - 1),
+                Some(list::Hit::Next) => list.page_after(1),
+                None => return,
+            };
+            if let Some(state) = model.collection.as_mut() {
+                state.page = page;
+            }
+            return;
+        }
+        let strip = self.chrome().strip_rect;
+        let place = self
+            .model
+            .borrow()
+            .collection_board()
+            .and_then(|b| paint::TablePlace::new(b, strip));
+        if let Some(place) = place {
+            let (x, y) = place.to_table(p);
+            self.model
+                .borrow_mut()
+                .send_collection(Command::Click(x, y));
+        }
     }
 }
+
 impl Widget for Collection {
     fn type_name(&self) -> &'static str {
         "Collection"
@@ -175,30 +119,50 @@ impl Widget for Collection {
     fn is_visible(&self) -> bool {
         self.model.borrow().screen == Screen::Collection
     }
+    /// Everything below the top strip, which belongs to the menu and HUD.
+    fn hit_test(&self, p: Point) -> bool {
+        p.x >= 0. && p.x <= self.bounds.width && p.y >= 0. && p.y < self.chrome().strip_rect.y
+    }
     fn paint(&mut self, ctx: &mut dyn DrawCtx) {
-        if self.state.is_none() && self.error.is_none() {
-            match CollectionState::new() {
-                Ok(s) => self.state = Some(s),
-                Err(e) => self.error = Some(e),
-            }
-        }
+        self.model.borrow_mut().tick_toast();
         self.draw(ctx);
     }
     fn on_event(&mut self, event: &Event) -> EventResult {
-        if self.is_visible() {
-            if let Event::MouseDown {
+        if !self.is_visible() {
+            return EventResult::Ignored;
+        }
+        match event {
+            Event::MouseDown {
                 pos,
                 button: MouseButton::Left,
                 ..
-            } = event
-            {
+            } => {
                 self.click(*pos);
-                return EventResult::Consumed;
+                self.hover = None;
+                agg_gui::animation::request_draw();
+                EventResult::Consumed
             }
+            Event::MouseMove { pos } => {
+                let hover = self.list().and_then(|l| l.hit(*pos));
+                if hover != self.hover {
+                    self.hover = hover;
+                    agg_gui::animation::request_draw();
+                }
+                EventResult::Ignored
+            }
+            _ => EventResult::Ignored,
         }
-        EventResult::Ignored
+    }
+    fn needs_draw(&self) -> bool {
+        // As in `GameWidget`: a burst left behind on another screen must
+        // not keep the app drawing.
+        self.is_visible() && self.celebration.is_active()
+    }
+    fn next_draw_deadline(&self) -> Option<web_time::Instant> {
+        self.model
+            .borrow()
+            .toast
+            .as_ref()
+            .map(|(_, started)| *started + TOAST_LIFETIME)
     }
 }
-
-#[cfg(test)]
-mod tests;

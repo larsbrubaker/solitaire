@@ -275,7 +275,11 @@ fn generate_ordered_moves(piles: &PileSet, draw_count: u8) -> Vec<Move> {
     let waste = piles.get(WASTE);
     if !stock.is_empty() {
         let n = (stock.len() as u8).min(draw_count.max(1));
-        out.push(Move::simple(STOCK, n, WASTE).with_flip_moved());
+        out.push(
+            Move::simple(STOCK, n, WASTE)
+                .with_flip_moved()
+                .with_reverse(),
+        );
     } else if !waste.is_empty() {
         out.push(
             Move::simple(WASTE, waste.cards.len() as u8, STOCK)

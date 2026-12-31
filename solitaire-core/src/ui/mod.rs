@@ -129,6 +129,7 @@ pub fn build_solitaire_app_with(overlays: Vec<Box<dyn agg_gui::Widget>>) -> (App
 
     let title = TitleWidget::new(model.clone(), font.clone());
     let game = GameWidget::new(model.clone(), font.clone(), atlas);
+    let collection = collection::Collection::new(model.clone(), font.clone());
     let hud = HudWidget::new(model.clone(), font.clone(), fa_font.clone());
     let menu = MenuBarHost::new(model.clone(), font.clone());
     let help = HelpDialog::new(model.clone(), font.clone());
@@ -155,13 +156,10 @@ pub fn build_solitaire_app_with(overlays: Vec<Box<dyn agg_gui::Widget>>) -> (App
     let mut stack = OverlayStack::new()
         .add(Box::new(root))
         .add(Box::new(game))
+        .add(Box::new(collection))
         .add(Box::new(title))
         .add(Box::new(hud))
         .add(Box::new(menu))
-        .add(Box::new(collection::Collection::new(
-            model.clone(),
-            font.clone(),
-        )))
         .add(Box::new(perf_window))
         .add(Box::new(seed_gen_window))
         .add(Box::new(help))
@@ -299,8 +297,7 @@ mod tests {
         // Collect Button pointer identities after the first
         // layout. Sample child[0]'s bounds so the click lands on a
         // button instead of a gap between buttons.
-        let mut hud: &dyn agg_gui::widget::Widget = app.root();
-        hud = hud.children()[3].as_ref(); // root → game → title → hud
+        let hud = hud(&app);
         let b = hud.children()[0].bounds();
         let click = Point::new(b.x + b.width * 0.5, viewport.height - 24.0);
         let path_a = hit_test_subtree(app.root(), click).unwrap();
@@ -314,6 +311,14 @@ mod tests {
             "HUD Button at the same path must survive relayout — \
              rebuilding every frame loses click capture",
         );
+    }
+
+    fn hud(app: &App) -> &dyn Widget {
+        let mut layers = app.root().children().iter();
+        layers
+            .find(|w| w.type_name() == "HudWidget")
+            .expect("the app hosts the HUD")
+            .as_ref()
     }
 
     fn button_address(root: &dyn Widget, path: &[usize]) -> usize {
@@ -339,10 +344,7 @@ mod tests {
         // HudWidget's child[0] — we don't want to be brittle about
         // pixel positions of the gap between buttons.
         let strip_mid_y = viewport.height - 24.0;
-        let mut hud: &dyn agg_gui::widget::Widget = app.root();
-        let menu_strip_idx = 3usize; // root → game → title → hud
-        hud = hud.children()[menu_strip_idx].as_ref();
-        let first_btn_bounds = hud.children()[0].bounds();
+        let first_btn_bounds = hud(&app).children()[0].bounds();
         let click = Point::new(
             first_btn_bounds.x + first_btn_bounds.width * 0.5,
             strip_mid_y,
