@@ -6,9 +6,9 @@
 //!   (1..32_000 verified except #11982). No solver run is needed —
 //!   the historical Microsoft set is the authoritative source.
 //! - Spider + Klondike use `.bin` files of little-endian `u64`s
-//!   produced by the offline Solvitaire pipeline (see
-//!   `docs/winnable-seeds.md`). The shipped files start empty;
-//!   the picker falls through to the random seed it was given in that case.
+//!   found by our own solvers (see `docs/winnable-seeds.md`). Klondike
+//!   has a list per draw count. The Spider file is still empty; the
+//!   picker falls through to the random seed it was given in that case.
 
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -34,17 +34,30 @@ pub const MS_FREECELL_MAX: u32 = 1_000_000;
 
 /// Raw little-endian `u64`s, eight bytes per seed.
 const SPIDER_SEEDS_BIN: &[u8] = include_bytes!("../../assets/spider_winnable_seeds.bin");
+/// Klondike deals that can be won drawing one card at a time.
 const KLONDIKE_SEEDS_BIN: &[u8] = include_bytes!("../../assets/klondike_winnable_seeds.bin");
+/// Klondike deals that can be won drawing three. A deal on the other list may not
+/// be: a draw of three reaches fewer cards.
+const KLONDIKE_DRAW3_SEEDS_BIN: &[u8] =
+    include_bytes!("../../assets/klondike_draw3_winnable_seeds.bin");
 
 pub fn spider_seeds() -> Vec<u64> {
     decode_seeds(SPIDER_SEEDS_BIN)
 }
 
-pub fn klondike_seeds() -> Vec<u64> {
-    decode_seeds(KLONDIKE_SEEDS_BIN)
+pub fn klondike_seeds(draw_count: u8) -> Vec<u64> {
+    decode_seeds(klondike_bin(draw_count))
 }
 
-fn decode_seeds(bytes: &[u8]) -> Vec<u64> {
+fn klondike_bin(draw_count: u8) -> &'static [u8] {
+    if draw_count == 1 {
+        KLONDIKE_SEEDS_BIN
+    } else {
+        KLONDIKE_DRAW3_SEEDS_BIN
+    }
+}
+
+pub(super) fn decode_seeds(bytes: &[u8]) -> Vec<u64> {
     bytes
         .as_chunks::<8>()
         .0
@@ -61,8 +74,9 @@ pub fn pick_spider_winnable(fallback_seed: u64) -> u64 {
     pick_from(SPIDER_SEEDS_BIN, fallback_seed)
 }
 
-pub fn pick_klondike_winnable(fallback_seed: u64) -> u64 {
-    pick_from(KLONDIKE_SEEDS_BIN, fallback_seed)
+/// Pick a Klondike seed that can be won with this draw count.
+pub fn pick_klondike_winnable(draw_count: u8, fallback_seed: u64) -> u64 {
+    pick_from(klondike_bin(draw_count), fallback_seed)
 }
 
 fn pick_from(bytes: &[u8], fallback_seed: u64) -> u64 {
@@ -103,7 +117,24 @@ mod tests {
         // Every entry must be a full eight bytes; partial trailing
         // bytes would mean a corrupt build artifact.
         assert_eq!(SPIDER_SEEDS_BIN.len() % 8, 0);
-        assert_eq!(KLONDIKE_SEEDS_BIN.len() % 8, 0);
+        for draw_count in [1, 3] {
+            assert_eq!(klondike_bin(draw_count).len() % 8, 0);
+            let seeds = klondike_seeds(draw_count);
+            assert!(seeds.len() >= 100, "draw {draw_count}: {}", seeds.len());
+            let unique: std::collections::HashSet<_> = seeds.iter().collect();
+            assert_eq!(unique.len(), seeds.len(), "draw {draw_count}: no repeats");
+        }
+        assert!(klondike_seeds(3).len() >= 500);
+    }
+
+    #[test]
+    fn klondike_picker_uses_the_list_for_the_draw_count() {
+        for draw_count in [1, 3] {
+            let seeds = klondike_seeds(draw_count);
+            for trial in 0..200 {
+                assert!(seeds.contains(&pick_klondike_winnable(draw_count, trial)));
+            }
+        }
     }
 
     #[test]

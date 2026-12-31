@@ -9,7 +9,8 @@ wired and how to regenerate the bundled seed lists.
 | --- | --- | --- | --- |
 | **FreeCell** | Microsoft Jim Horne LCG, game numbers 1..32 000 | Don Woods' 1994 sweep — all 32 000 solved except #11982 | (none — algorithm reproduces Microsoft's deal directly) |
 | **Spider** | Our `StdRng::seed_from_u64`, validated offline against the 4-suit deck | [Solvitaire](https://github.com/thecharlieblake/Solvitaire) DFS solver, GPL-2.0 | `solitaire-core/assets/spider_winnable_seeds.bin` |
-| **Klondike** | Our `StdRng::seed_from_u64`, validated offline | Solvitaire | `solitaire-core/assets/klondike_winnable_seeds.bin` |
+| **Klondike, draw 1** | Our `StdRng::seed_from_u64`, seeds 0..255 | `games/klondike_solver.rs`, through the Debug window | `solitaire-core/assets/klondike_winnable_seeds.bin` (150) |
+| **Klondike, draw 3** | Our `StdRng::seed_from_u64`, random seeds | `games/klondike_solver.rs`, every solution replayed as a game | `solitaire-core/assets/klondike_draw3_winnable_seeds.bin` (955) |
 | **Mom's Solitaire** | n/a — every deal is winnable by the shuffle mechanic | n/a | n/a |
 
 Each `.bin` file is a flat array of **little-endian `u64` seeds** —
@@ -45,12 +46,48 @@ draws uniformly from whatever is in the bundle. The bundle ships
 empty; the picker falls through to the wallclock seed in that case,
 so the toggle is effectively a no-op until the list is populated.
 
-## Regenerating the Klondike list
+## The Klondike lists
 
-Same flow as Spider, with `Klondike::with_draw_count(1)` and a 1-draw
-Solvitaire run (`--type klondike-deal-1`). Solvitaire's published
-paper measures Klondike winnability at **81.9 %** so the sweep will
-discard ~one in five seeds.
+Klondike has one list per draw count, because a deal that can be won
+drawing one card may not be winnable drawing three.
+`pick_klondike_winnable` takes the draw count and picks from its list.
+For the same reason, changing the draw count with "Winnable deals only"
+on deals a new game; with it off, the same cards are dealt again.
+
+### Draw 3
+
+[`games/klondike_seed_tests.rs`](../solitaire-core/src/games/klondike_seed_tests.rs)
+makes the list. It tries random seeds from a fixed starting point. A seed
+is kept only if the solver finds a win and those moves, played through
+`GameSession` with its rules checking each one, win the game.
+
+```
+rm solitaire-core/assets/klondike_draw3_winnable_seeds.bin target/klondike_draw3_progress.txt
+touch solitaire-core/assets/klondike_draw3_winnable_seeds.bin
+cargo test --release -p solitaire-core make_klondike -- --ignored --nocapture
+```
+
+It uses one thread and stops after ten minutes; run the last command
+again to go on. The budget per deal is a number of moves, not a time, so
+every machine makes the same list. The shipped list
+took about 15 minutes: 1,713 deals tried, 955 (56 %) won.
+The rest are not proven unwinnable: the solver gave up on them, or found
+no win without taking cards back off the foundations.
+
+To prove every shipped seed again:
+
+```
+cargo test --release -p solitaire-core every_shipped_draw3 -- --ignored --nocapture --test-threads=1
+```
+
+### Draw 1
+
+Debug → Generate Seed Games sweeps seeds from 0 with the same solver and
+a budget of 30 seconds or 10 million moves per deal, and appends to the
+file. To check the shipped list, run the `report_the_shipped_draw1_seeds`
+test the same way as above. All 150 are proven.
+
+### No Microsoft numbering
 
 We deliberately don't ship a Microsoft Klondike numbering — modern
 Microsoft Solitaire Collection daily challenges aren't a public

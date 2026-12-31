@@ -290,7 +290,7 @@ impl AppModel {
                 crate::games::winnable_seeds::pick_spider_winnable(seed)
             }
             GameKind::Klondike if self.klondike_winnable_only => {
-                crate::games::winnable_seeds::pick_klondike_winnable(seed)
+                crate::games::winnable_seeds::pick_klondike_winnable(self.klondike_draw_count, seed)
             }
             GameKind::FreeCell if self.freecell_winnable_only => {
                 // Microsoft FreeCell numbering: encode the game
@@ -327,11 +327,7 @@ impl AppModel {
         match action {
             ConfirmAction::NewDeal(kind) => self.start_game(kind),
             ConfirmAction::MainMenu => self.back_to_title(),
-            ConfirmAction::ApplyKlondikeDrawCount(n) => {
-                self.klondike_draw_count = n;
-                self.save_settings();
-                self.restart_current_deal();
-            }
+            ConfirmAction::ApplyKlondikeDrawCount(n) => self.apply_klondike_draw_count(n),
             ConfirmAction::ApplySpiderSuitCount(n) => {
                 self.spider_suit_count = n;
                 self.save_settings();
@@ -529,9 +525,21 @@ impl AppModel {
             self.confirm = Some(ConfirmAction::ApplyKlondikeDrawCount(n));
             return;
         }
+        self.apply_klondike_draw_count(n);
+    }
+
+    /// Deal again under the new draw count: the same cards, or with
+    /// "Winnable deals only" a new deal, as this one was only proven
+    /// winnable with the old count.
+    fn apply_klondike_draw_count(&mut self, n: u8) {
         self.klondike_draw_count = n;
         self.save_settings();
-        if active {
+        if self.kind != Some(GameKind::Klondike) {
+            return;
+        }
+        if self.klondike_winnable_only {
+            self.start_game(GameKind::Klondike);
+        } else {
             self.restart_current_deal();
         }
     }

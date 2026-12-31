@@ -312,7 +312,8 @@ only**, on by default. With the toggle on:
   whose deals have been verified by a depth-first solver. Each
   active deal shows its identifier in the HUD next to a small ✓
   glyph; trade deal numbers with friends to compare strategies on
-  the same board.
+  the same board. Klondike has a list for each draw count, so
+  changing the draw count deals a new game.
 
 Turning the toggle off opens the random pool — every shuffle is
 possible, including the genuinely unwinnable ones.

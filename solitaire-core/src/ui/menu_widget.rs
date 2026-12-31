@@ -556,6 +556,7 @@ mod tests {
         // After a move there's progress to lose, so the setter queues
         // a confirm action instead of re-dealing silently.
         let mut m = AppModel::new();
+        m.klondike_winnable_only = false; // so the same deal comes back
         m.start_game_with_seed(GameKind::Klondike, 42);
         // Click the stock to make the deal "in progress" (counts as a
         // user move on the undo stack).

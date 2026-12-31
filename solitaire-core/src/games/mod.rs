@@ -23,6 +23,8 @@ pub mod winnable_seeds;
 mod deal_stability_tests;
 #[cfg(test)]
 mod hint_following_tests;
+#[cfg(test)]
+mod klondike_seed_tests;
 
 use agg_gui::geometry::Rect;
 use rand::rngs::StdRng;

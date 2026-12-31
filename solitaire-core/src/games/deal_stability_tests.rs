@@ -1,7 +1,6 @@
 //! Regression tests that lock the (seed → deal) mapping for every
 //! variant. The bundled winnable-seeds lists are produced offline by
-//! running the Solvitaire validator against the deals our engine
-//! produces; if the engine's shuffle ever drifts (RNG swap, deck
+//! running our solvers against the deals our engine produces; if the engine's shuffle ever drifts (RNG swap, deck
 //! re-order, deal-loop tweak) the bundled seeds stop matching the
 //! validated deals.
 //!
@@ -36,7 +35,8 @@ fn klondike_seed_42_deal_is_stable() {
         deal_hash(&s.piles),
         9_163_243_335_169_517_362,
         "Klondike seed=42 deal hash drifted; regenerate the bundled \
-         klondike_winnable_seeds.bin before shipping."
+         klondike_winnable_seeds.bin and \
+         klondike_draw3_winnable_seeds.bin before shipping."
     );
 }
 

@@ -67,7 +67,7 @@ pub struct UserSettings {
     #[serde(default = "default_true")]
     pub freecell_winnable_only: bool,
     /// When true, Klondike new-deal picks a seed from the bundled
-    /// Solvitaire-verified winnable list. Default `true`.
+    /// solver-verified winnable list for the draw count. Default `true`.
     #[serde(default = "default_true")]
     pub klondike_winnable_only: bool,
     /// When true, a FreeCell board with nothing left but cards to put on

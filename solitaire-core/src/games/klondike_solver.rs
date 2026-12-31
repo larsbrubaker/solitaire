@@ -1,24 +1,29 @@
 //! In-process Klondike solver — iterative DFS + transposition
-//! table, same shape as the Spider solver. Generates legal moves
+//! table. Generates legal moves
 //! for the four families (tableau→tableau, tableau→foundation,
 //! waste→tableau / waste→foundation, stock click), prioritises
 //! face-down exposure + foundation progression, and uses
 //! `apply_move` directly so it doesn't drift from the live game's
-//! rules. Wired into the Debug → Generate Klondike Seeds menu
-//! action.
+//! rules. Makes the bundled winnable lists: draw 1 through the
+//! Debug → Generate Seed Games window, draw 3 through
+//! `klondike_seed_tests.rs`.
 //!
-//! Solves 1-draw and 3-draw Klondike (the `Klondike::draw_count`
-//! the caller passes flows through into the dealt session).
+//! It never moves a card back off a foundation, so `Exhausted` means
+//! "not winnable this way" rather than unwinnable. `Won` comes with
+//! its moves and can be replayed.
+//!
+//! Solves 1-draw and 3-draw Klondike, as `SolverBudget::draw_count`
+//! says; it must match the dealt session's.
 //! Per Solvitaire's published winnability numbers, ~82 % of
 //! 1-draw deals are winnable and the solver classifies most of
 //! them under a second; the long tail caps at the caller's
 //! deadline + node budget.
 
-use std::collections::HashSet;
-
 use crate::cards::{Card, Rank};
 use crate::piles::{PileId, PileSet};
-use crate::session::{apply_move, Move};
+use crate::session::{apply_move, revert_move, Move};
+
+use super::compact::{code, hash, KeySet};
 
 const STOCK: PileId = 0;
 const WASTE: PileId = 1;
@@ -52,63 +57,70 @@ impl SolverBudget {
 }
 
 pub fn solve(piles: &PileSet, budget: SolverBudget) -> SolveResult {
-    let state = piles.clone();
-    if is_won(&state) {
-        return SolveResult::Won;
+    solve_line(piles, budget).0
+}
+
+/// [`solve`], with the moves that win from `piles` when it says `Won`.
+///
+/// Searches one table, making moves and taking them back, so that a line
+/// thousands of moves deep costs little more than its list of moves.
+pub fn solve_line(piles: &PileSet, budget: SolverBudget) -> (SolveResult, Vec<Move>) {
+    let mut table = piles.clone();
+    if is_won(&table) {
+        return (SolveResult::Won, Vec::new());
     }
-    let mut visited: HashSet<u64> = HashSet::new();
-    visited.insert(hash_state(&state));
-    let mut stack: Vec<Frame> = Vec::with_capacity(256);
-    stack.push(Frame {
-        state,
-        moves: vec![],
-        next_move_idx: 0,
-        generated: false,
-    });
+    let mut visited: KeySet = KeySet::default();
+    visited.insert(table_key(&table));
+    let mut stack = vec![Frame {
+        made: None,
+        left: moves_to_try(&table, budget.draw_count),
+    }];
 
     let mut nodes = 0u64;
     while let Some(frame) = stack.last_mut() {
-        if !frame.generated {
-            frame.moves = generate_ordered_moves(&frame.state, budget.draw_count);
-            frame.generated = true;
-        }
-        if frame.next_move_idx >= frame.moves.len() {
+        let Some(m) = frame.left.pop() else {
+            if let Some(made) = frame.made {
+                revert_move(&mut table, &made);
+            }
             stack.pop();
             continue;
-        }
+        };
         nodes += 1;
-        if nodes > budget.max_nodes {
-            return SolveResult::Timeout;
+        if nodes > budget.max_nodes
+            || nodes & 4095 == 0 && web_time::Instant::now() >= budget.deadline
+        {
+            return (SolveResult::Timeout, Vec::new());
         }
-        if nodes & 4095 == 0 && web_time::Instant::now() >= budget.deadline {
-            return SolveResult::Timeout;
+        apply_move(&mut table, &m);
+        if is_won(&table) {
+            let line = stack.iter().filter_map(|f| f.made).chain([m]).collect();
+            return (SolveResult::Won, line);
         }
-        let m = frame.moves[frame.next_move_idx];
-        frame.next_move_idx += 1;
-        let mut child_state = frame.state.clone();
-        apply_move(&mut child_state, &m);
-        if is_won(&child_state) {
-            return SolveResult::Won;
-        }
-        let ch = hash_state(&child_state);
-        if !visited.insert(ch) {
+        if !visited.insert(table_key(&table)) {
+            revert_move(&mut table, &m);
             continue;
         }
         stack.push(Frame {
-            state: child_state,
-            moves: vec![],
-            next_move_idx: 0,
-            generated: false,
+            made: Some(m),
+            left: moves_to_try(&table, budget.draw_count),
         });
     }
-    SolveResult::Exhausted
+    (SolveResult::Exhausted, Vec::new())
 }
 
+/// One table on the line being tried.
 struct Frame {
-    state: PileSet,
-    moves: Vec<Move>,
-    next_move_idx: usize,
-    generated: bool,
+    /// The move that led here; `None` for the first table.
+    made: Option<Move>,
+    /// Moves still to try from here, best last.
+    left: Vec<Move>,
+}
+
+fn moves_to_try(table: &PileSet, draw_count: u8) -> Vec<Move> {
+    let mut moves = generate_ordered_moves(table, draw_count);
+    moves.reverse();
+    moves.shrink_to_fit();
+    moves
 }
 
 fn is_won(piles: &PileSet) -> bool {
@@ -120,15 +132,15 @@ fn is_won(piles: &PileSet) -> bool {
     true
 }
 
-fn hash_state(piles: &PileSet) -> u64 {
-    use std::collections::hash_map::DefaultHasher;
-    use std::hash::{Hash, Hasher};
-    let mut h = DefaultHasher::new();
-    for pile in piles.iter() {
-        pile.cards.len().hash(&mut h);
-        pile.cards.hash(&mut h);
-    }
-    h.finish()
+/// A key for the whole table, the order of its piles included.
+fn table_key(piles: &PileSet) -> u64 {
+    piles.iter().fold(0, |key: u64, pile| {
+        let mut cards = [0u8; 52];
+        for (byte, card) in cards.iter_mut().zip(&pile.cards) {
+            *byte = code(card);
+        }
+        key.rotate_left(9) ^ hash(&cards[..pile.cards.len().min(52)])
+    })
 }
 
 fn alt_color_descending(top: &Card, cand: &Card) -> bool {

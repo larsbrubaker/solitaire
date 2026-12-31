@@ -532,7 +532,7 @@ fn winnable_only_new_deals_spread_over_the_bundled_list() {
     let _guard = install_test_storage();
     let mut model = AppModel::new();
     model.klondike_winnable_only = true;
-    let list = crate::games::winnable_seeds::klondike_seeds();
+    let list = crate::games::winnable_seeds::klondike_seeds(model.klondike_draw_count);
     assert!(
         list.len() >= 100,
         "the bundled list is worth spreading over"
@@ -550,6 +550,45 @@ fn winnable_only_new_deals_spread_over_the_bundled_list() {
         "{} distinct winnable deals in {DEALS} New Deals",
         picked.len()
     );
+}
+
+/// A deal proven winnable with one draw count isn't with the other, so with
+/// "Winnable deals only" a new draw count means a new deal from its list.
+/// Otherwise the same cards are dealt again.
+#[test]
+fn a_new_draw_count_deals_from_its_own_winnable_list() {
+    use crate::games::winnable_seeds::klondike_seeds;
+    let _guard = install_test_storage();
+    for winnable_only in [true, false] {
+        for has_moves in [false, true] {
+            let mut model = AppModel::new();
+            model.klondike_winnable_only = winnable_only;
+            model.klondike_draw_count = 1;
+            for draw_count in [3, 1] {
+                model.start_game(GameKind::Klondike);
+                let session = model.session.as_mut().unwrap();
+                let seed = session.seed();
+                if has_moves {
+                    let draw = session.on_pile_click(crate::games::klondike::KLONDIKE_STOCK);
+                    assert!(session.try_apply_batch(draw));
+                }
+                model.set_klondike_draw_count(draw_count);
+                assert_eq!(model.confirm.is_some(), has_moves);
+                if has_moves {
+                    assert_eq!(model.session.as_ref().unwrap().seed(), seed);
+                    model.confirm_pending_action();
+                }
+                assert_eq!(model.klondike_draw_count, draw_count);
+                let session = model.session.as_ref().unwrap();
+                assert!(!session.has_moves());
+                if winnable_only {
+                    assert!(klondike_seeds(draw_count).contains(&session.seed()));
+                } else {
+                    assert_eq!(session.seed(), seed, "the same cards again");
+                }
+            }
+        }
+    }
 }
 
 /// The clock fallback behind `fresh_seed` never repeats within a run
