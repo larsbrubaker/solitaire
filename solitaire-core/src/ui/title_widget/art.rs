@@ -1,5 +1,7 @@
-//! Original table-top arrangements, drawn with the playing deck used in the game.
+//! Vector card illustrations for the title banner and game tiles.
 use super::*;
+use crate::cards::{CardColor, Suit};
+
 pub struct Art {
     script: Arc<Font>,
 }
@@ -14,122 +16,112 @@ impl Art {
     // Draw the miniature cards as vector paths. The software backend only
     // provides a bounding-box fallback for transformed image quads.
     fn fan(&self, c: &mut dyn DrawCtx, x: f64, y: f64, w: f64, style: usize) {
+        use Suit::*;
         let suits = match style {
-            0 => [3, 0, 1],
-            1 => [1, 0, 2],
-            2 => [0, 0, 0],
-            3 => [2, 3, 1],
-            _ => [0, 2, 1],
+            0 => [Clubs, Spades, Hearts],
+            1 => [Hearts, Spades, Diamonds],
+            2 => [Spades; 3],
+            3 => [Diamonds, Clubs, Hearts],
+            _ => [Spades, Diamonds, Hearts],
         };
         for (i, suit) in suits.into_iter().enumerate() {
             let k = i as f64 - 1.;
             let (dx, dy, angle) = match style {
-                1 => (k * 0.77, 0., 0.),
-                2 => (k * 0.55, -k * 0.21, -0.1),
-                3 => (k * 0.64, -k.abs() * 0.13, -k * 0.23),
-                _ => (k * 0.55, -k.abs() * 0.11, -k * 0.38),
+                1 => (k * 0.86, 0., 0.),
+                2 => (k * 0.62, -k * 0.21, -0.1),
+                3 => (k * 0.69, -k.abs() * 0.13, -k * 0.23),
+                _ => (k * 0.59, -k.abs() * 0.11, -k * 0.38),
             };
-            let (sin, cos) = angle.sin_cos();
-            let transform = |u: f64, v: f64| {
-                (
-                    x + w * (dx + u * cos - v * sin),
-                    y + w * (dy + u * sin + v * cos),
+            c.save();
+            c.translate(x + w * dx, y + w * dy);
+            c.rotate(angle);
+
+            // A soft outer shadow and a tighter contact shadow between cards.
+            let card = |inset: f64, drop: f64| {
+                Rect::new(
+                    (-0.49 + inset) * w,
+                    (-0.67 + inset - drop) * w,
+                    (0.98 - 2. * inset) * w,
+                    (1.34 - 2. * inset) * w,
                 )
             };
-            let mut polygon = |points: &[(f64, f64)], color: Color| {
-                c.begin_path();
-                for (i, &(u, v)) in points.iter().enumerate() {
-                    let (px, py) = transform(u, v);
-                    if i == 0 {
-                        c.move_to(px, py)
-                    } else {
-                        c.line_to(px, py)
-                    }
-                }
-                c.close_path();
-                c.set_fill_color(color);
-                c.fill();
-            };
-            let mut outline = Vec::new();
-            for j in 0..4 {
-                for n in 0..=4 {
-                    let a = (j as f64 + n as f64 / 4.) * std::f64::consts::FRAC_PI_2;
-                    outline.push((
-                        if j == 0 || j == 3 { 0.41 } else { -0.41 } + 0.08 * a.cos(),
-                        if j < 2 { 0.59 } else { -0.59 } + 0.08 * a.sin(),
-                    ));
-                }
-            }
-            let shade: Vec<_> = outline
-                .iter()
-                .map(|&(u, v)| (u * 1.055, v * 1.04 - 0.045))
-                .collect();
-            polygon(&shade, Color::from_rgba8(0, 14, 29, 105));
-            polygon(&outline, PAPER);
-            let color = if suit == 1 || suit == 2 {
-                Color::from_rgb8(223, 51, 76)
-            } else {
-                Color::from_rgb8(24, 42, 62)
-            };
-            let pip: &[(f64, f64)] = match suit {
-                0 => &[
-                    (0., 1.),
-                    (0.7, 0.25),
-                    (0.8, -0.1),
-                    (0.7, -0.4),
-                    (0.42, -0.55),
-                    (0.12, -0.39),
-                    (0.36, -0.9),
-                    (-0.36, -0.9),
-                    (-0.12, -0.39),
-                    (-0.42, -0.55),
-                    (-0.7, -0.4),
-                    (-0.8, -0.1),
-                    (-0.7, 0.25),
-                ],
-                1 => &[
-                    (0., 0.47),
-                    (0.26, 0.74),
-                    (0.57, 0.78),
-                    (0.83, 0.62),
-                    (0.94, 0.3),
-                    (0.82, -0.07),
-                    (0., -0.98),
-                    (-0.82, -0.07),
-                    (-0.94, 0.3),
-                    (-0.83, 0.62),
-                    (-0.57, 0.78),
-                    (-0.26, 0.74),
-                ],
-                2 => &[(0., 1.), (0.8, 0.), (0., -1.), (-0.8, 0.)],
-                _ => &[
-                    (0., 1.),
-                    (0.35, 0.83),
-                    (0.42, 0.5),
-                    (0.24, 0.22),
-                    (0.64, 0.25),
-                    (0.91, -0.1),
-                    (0.76, -0.47),
-                    (0.47, -0.57),
-                    (0.13, -0.35),
-                    (0.36, -0.93),
-                    (-0.36, -0.93),
-                    (-0.13, -0.35),
-                    (-0.47, -0.57),
-                    (-0.76, -0.47),
-                    (-0.91, -0.1),
-                    (-0.64, 0.25),
-                    (-0.24, 0.22),
-                    (-0.42, 0.5),
-                    (-0.35, 0.83),
-                ],
-            };
+            fill(
+                c,
+                card(-0.025, 0.048),
+                0.11 * w,
+                Color::from_rgba8(0, 14, 29, 45),
+            );
+            fill(
+                c,
+                card(-0.012, 0.027),
+                0.10 * w,
+                Color::from_rgba8(0, 14, 29, 65),
+            );
+            fill(c, card(0., 0.), 0.09 * w, PAPER);
+
+            c.set_fill_color(match suit.color() {
+                CardColor::Red => Color::from_rgb8(223, 51, 76),
+                CardColor::Black => Color::from_rgb8(24, 42, 62),
+            });
             for (u, v, s) in [(-0.32, 0.48, 0.113), (0., 0., 0.34), (0.32, -0.48, -0.113)] {
-                let points: Vec<_> = pip.iter().map(|&(a, b)| (u + s * a, v + s * b)).collect();
-                polygon(&points, color);
+                // Avoid a sliver of the inverted pip at an overlap.
+                if s < 0. && i < 2 {
+                    continue;
+                }
+                c.save();
+                c.translate(u * w, v * w);
+                // The GPU backend flattens curves before applying the transform.
+                // Draw at a generous resolution even for the tiny corner pips.
+                let scale = s * w / 100.;
+                c.scale(scale, scale);
+                Self::pip(c, suit);
+                c.restore();
             }
+            c.restore();
         }
     }
+
+    fn pip(c: &mut dyn DrawCtx, suit: Suit) {
+        c.begin_path();
+        match suit {
+            Suit::Hearts => {
+                c.move_to(0., -98.);
+                c.cubic_to(-18., -70., -94., -19., -94., 31.);
+                c.cubic_to(-94., 87., -28., 102., 0., 48.);
+                c.cubic_to(28., 102., 94., 87., 94., 31.);
+                c.cubic_to(94., -19., 18., -70., 0., -98.);
+            }
+            Suit::Diamonds => {
+                c.move_to(0., 100.);
+                c.line_to(80., 0.);
+                c.line_to(0., -100.);
+                c.line_to(-80., 0.);
+            }
+            Suit::Spades | Suit::Clubs => {
+                c.move_to(-10., -34.);
+                if suit == Suit::Spades {
+                    c.cubic_to(-33., -72., -84., -56., -84., -12.);
+                    c.cubic_to(-84., 25., -34., 53., 0., 100.);
+                    c.cubic_to(34., 53., 84., 25., 84., -12.);
+                    c.cubic_to(84., -56., 33., -72., 10., -34.);
+                } else {
+                    c.cubic_to(-35., -78., -91., -55., -91., -14.);
+                    c.cubic_to(-91., 18., -57., 38., -27., 22.);
+                    c.cubic_to(-61., 53., -39., 100., 0., 100.);
+                    c.cubic_to(39., 100., 61., 53., 27., 22.);
+                    c.cubic_to(57., 38., 91., 18., 91., -14.);
+                    c.cubic_to(91., -55., 35., -78., 10., -34.);
+                }
+                // Both black suits share the same flared stem.
+                c.cubic_to(12., -60., 20., -79., 39., -93.);
+                c.line_to(-39., -93.);
+                c.cubic_to(-20., -79., -12., -60., -10., -34.);
+            }
+        }
+        c.close_path();
+        c.fill();
+    }
+
     fn gleam(c: &mut dyn DrawCtx, x: f64, y: f64, s: f64) {
         c.begin_path();
         c.move_to(x, y + s);
@@ -198,16 +190,18 @@ impl Art {
         };
         fill(c, Rect::new(r.x, r.y - 3., r.width, r.height), 14., edge);
         fill(c, r, 14., bg);
-        let size = (r.height - 52.) * 0.5;
+        // Leave room for the outer sparkles even on narrow, hovered tiles.
+        let size = ((r.height - 52.) * 0.5).min((r.width - 16.) / (2. * 1.54 * 1.11));
         let x = r.x + r.width / 2.;
         let y = r.top() - (r.height - 48.) / 2.;
-        self.fan(c, x, y, if hover { size * 1.11 } else { size }, i);
+        let size = if hover { size * 1.11 } else { size };
+        self.fan(c, x, y, size, i);
         Self::gleam(
             c,
-            x - size * 1.44,
+            x - size * 1.54,
             y + size * 0.25,
             if hover { 8. } else { 5. },
         );
-        Self::gleam(c, x + size * 1.32, y - size * 0.43, 4.);
+        Self::gleam(c, x + size * 1.54, y - size * 0.43, 4.);
     }
 }
